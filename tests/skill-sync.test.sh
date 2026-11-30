@@ -373,10 +373,13 @@ RD="$P/.agents/skills/repo-delivery/SKILL.md"
 grep -q '^## 零阶段路线' "$RD" \
     && ok "repo-delivery 在深读上下文前先做零阶段分流" \
     || bad "repo-delivery 缺少零阶段快速分流"
-grep -q '立即运行 `route-eval' "$RD" \
+grep -q '立即运行 `route-eval <根> --make-card' "$RD" \
     && grep -q '已有根因依据、最小影响面和回归办法时' "$RD" \
     && grep -q '首轮只看候选' "$RD" \
     && grep -q 'expand_paths' "$RD" \
+    && grep -q 'mcp__agent-engineering__memory_recall' "$RD" \
+    && grep -q '直接调用 Skill 一次' "$P/CLAUDE.md" \
+    && grep -q 'PROJECT_STATUS_REQUIRED' "$P/.claude/skills/codebase-memory/SKILL.md" \
     && ok "repo-delivery 先裁决路线，按待决问题有界取证" \
     || bad "repo-delivery 缺少取证收敛或候选优先入口"
 grep -q '只有正向证据才升径' "$RD" \
@@ -466,6 +469,9 @@ done
 
 # 两端自然语言与技能入口均保留实施前的用户确认。
 for guide in "$P/AGENTS.md" "$P/CLAUDE.md"; do
+    grep -q '扩充现有前端或绘制原型草稿' "$guide" \
+        && ok "$(basename "$guide") 在原型草稿阶段引导 UI 取证" \
+        || bad "$(basename "$guide") 缺少原型草稿入口"
     grep -q '默认等用户确认方案再改代码' "$guide" \
         && ok "$(basename "$guide") 保留缺陷修复确认" \
         || bad "$(basename "$guide") 缺少缺陷修复确认"
@@ -474,6 +480,10 @@ for guide in "$P/AGENTS.md" "$P/CLAUDE.md"; do
         && ok "$(basename "$guide") 自然语言任务保留写入前核实" \
         || bad "$(basename "$guide") 自然语言任务缺少写入前核实"
 done
+grep -q 'existing_images' "$P/.claude/skills/design-pipeline/references/ui-reference-workflow.md" \
+    && grep -q '只重渲染受影响的状态' "$P/.agents/skills/design-pipeline/references/ui-reference-workflow.md" \
+    && ok "两端 UI 设计复用现有截图并限制局部渲染" \
+    || bad "UI 设计缺少已有截图复用流程"
 for root in .claude .agents; do
     for tool in repo-delivery systematic-debugging; do
         skill="$P/$root/skills/$tool/SKILL.md"

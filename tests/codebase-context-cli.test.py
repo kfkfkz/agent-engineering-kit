@@ -179,9 +179,26 @@ class CodebaseContextCliTests(unittest.TestCase):
             self.assertEqual(selected["head"], git(tenant, "rev-parse", "HEAD"))
             status = {"project": "tenant", "status": "ready", "root_path": str(tenant / "backend"),
                       "git": {"head_sha": selected["head"], "worktree_root": str(tenant),
-                              "canonical_root": str(main)}}
+                              "canonical_root": str(main), "branch": "feature/tenant"}}
             observed = self.call("resolve", tenant / "backend", {**projects, "index_status": status})
             self.assertTrue(observed["status_matches"])
+            name_only = {"projects": [{"name": "tenant"}]}
+            pending = self.call("resolve", tenant / "backend", name_only)
+            self.assertEqual(pending["reason_code"], "PROJECT_STATUS_REQUIRED")
+            self.assertEqual(pending["missing_root_projects"], ["tenant"])
+            self.assertIsNone(pending["project"])
+            self.assertIsNone(pending["index_root"])
+            self.assertFalse(pending["status_matches"])
+            self.assertEqual(self.call("resolve", tenant / "backend", {
+                **name_only, "index_status": status}), observed)
+            self.assertEqual(self.call("resolve", tenant / "backend", {"index_status": status}), observed)
+            incomplete = {"projects": [*projects["projects"], {"name": "unknown-root"}],
+                          "index_status": status}
+            self.assertIsNone(self.call("resolve", tenant / "backend", incomplete)["project"])
+            wrong_branch = self.call("resolve", tenant / "backend", {
+                "index_status": {**status, "git": {**status["git"], "branch": "main"}}})
+            self.assertEqual(wrong_branch["reason_code"], "PROJECT_STATUS_MISMATCH")
+            self.assertIsNone(wrong_branch["project"])
             duplicate = {"projects": [*projects["projects"],
                 {"name": "tenant-alias", "root_path": str(tenant / "backend")}]}
             ambiguous = self.call("resolve", tenant / "backend", duplicate)
@@ -198,6 +215,7 @@ class CodebaseContextCliTests(unittest.TestCase):
             status["git"]["worktree_root"] = str(main)
             rejected = self.call("resolve", tenant / "backend", {**projects, "index_status": status})
             self.assertEqual(rejected["reason_code"], "PROJECT_STATUS_MISMATCH")
+            self.assertIsNone(rejected["project"])
             root_only = self.call("resolve", tenant, projects)
             self.assertEqual(root_only["reason_code"], "PROJECT_SCOPE_REQUIRED")
             self.assertEqual(root_only["nested_scopes"], [str(tenant / "backend")])

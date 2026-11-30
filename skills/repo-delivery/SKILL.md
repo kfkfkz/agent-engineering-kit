@@ -7,9 +7,9 @@ description: "实现功能、修复缺陷、重构或迁移时先定路线和取
 
 ## 零阶段路线
 
-1. 绑定用户指定仓库或当前根，读请求、根指引和 governance marker。用已知入口或相关测试做最小只读核实。需要查符号或调用关系时先走代码图。首次核实只确定目标、候选范围、约束和验收。
-2. 写临时 Route Card，立即运行 `route-eval <根> --card <卡> --json`，再按裁决深读。缺少路径时只补查候选入口。只读路由裁决与后续首次写入前的范围预检分别执行。
-3. 新增核查须对应原问题、已确认验收、直接受影响的调用方或本轮治理要求，并说明要解决的未决点。先复用有效证据。已有根因依据、最小影响面和回归办法时，给出方案并按确认规则推进。同类疑点只记线索，用户明确要求泛化查询后再查。
+1. 绑定目标仓库、用户目标、根指引、治理和验收。已有模块或入口即可裁决；缺路径时先做一次有界代码图查询定候选入口。完整调用链、历史设计与目录枚举放到裁决后。
+2. 立即运行 `route-eval <根> --make-card <仓库外新文件> --kind feature --behavior local --path <候选路径> --json`，按事实选类别、行为和重复的 `--path`。按需补 `--modules`、`--risk`、`--intent-gaps`、`--reversibility`、`--uncertainty`；多仓库或已有正式卡用 `--card`。首次写入前另做范围校验。
+3. 新增核查须对应原问题、已确认验收、直接影响或本轮治理，只补会改变范围、方案、风险或验收的缺项。已有根因依据、最小影响面和回归办法时，给出方案并按确认规则推进。同类疑点只记线索，用户明确要求泛化查询后再查。
 
 `intent_gaps=none` 要有明确需求或现有契约支撑。实质意图不明时给出选项，等用户裁决后再写入。可逆假设简要说明即可。
 工作种类与路线正交，只有正向证据才升径，不因未读全仓库而升径。
@@ -61,10 +61,10 @@ Claude Code 用 `/repo-delivery`，Codex 用 `$repo-delivery`。下一步使用�
 
 ### 项目知识取证
 
-按待决问题复用同一任务仍有效的证据。跨阶段交接预期、关键位置、验证引用和缺项，按交付门禁的取证规范定向补证。
-需要历史依据时先调 `memory_recall` MCP，设置 `context.compact: true`，首轮只看候选。实际缺少正文时沿同一查询传 `expand_paths` 选择相关条目。绑定真实 Route/stage/subject/session。普通用途用 `target_evidence`，评审用 `review_required`，业务说明写 query。
+先看本任务已经核验的引用。已回答当前问题就结束取证；缺哪一项就只查询那一项。跨阶段交接预期、关键位置、验证引用和缺项，按交付门禁的取证规范定向补证。
+需要查历史需求、方案或项目经验时先调 `memory_recall` MCP。Claude 延迟加载工具时，先用 `ToolSearch` 查 `mcp__agent-engineering__memory_recall`。设 `context.compact: true`，首轮只看候选；缺正文才用 `expand_paths`。绑定真实 Route/stage/subject/session；普通取证用 `target_evidence`，评审用 `review_required`。
 仅 MCP 不可见、不兼容或调用前失败才降级 CLI，可用 `--candidates-only` 与 `--expand-path`。CLI 不可用再查有界 metadata。MCP 已开始而结果未知时停止降级并披露。
-对已持有正文，仅在确实需要重复查询时用 `known_digests`，`reused` 引用当前会话仍持有内容。来源、身份或影响范围变化时只重新核实关联的条目。
+仍持有正文但需要确认来源新鲜度时，传 `reuse_only: true`、`compact: true`、`expand_paths` 和 `known_digests`，只核对指定引用。`reused` 对应会话已有正文，`REUSE_MISS` 只补实际缺项。确有其他待决问题时才发新查询，并可携带 `known_digests` 省去重复正文。
 Git 下用 `memory-recall --scope-info <当前工作树根>` 核对分支，多工作树时把 `scope_digest` 传给 MCP。同工作树同分支复用该摘要。切换后重验，舍弃旧范围的召回与已知摘要。MCP 绑定不匹配时复用本机 CLI 程序，参数显式指向当前根，即使 CLI 装在另一工作树。身份或 CLI 不可用时记录缺证。
 返回 `MEMORY_BYTE_LIMIT` 时按候选路径与摘要核实必需段落；候选本身不能证明正文已读或风险不存在。
 记录 `selected_path/reason_code/capability_snapshot/uncertainty`。

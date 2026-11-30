@@ -10,7 +10,7 @@ description: "用当前工作树的代码图谱定位符号、追调用链和分
 ## 前置检查
 
 1. 确认当前会话存在 `list_projects`、`search_graph`、`trace_path`、`get_code_snippet`、`check_index_coverage` 等 codebase-memory 工具。
-2. Git 仓库先用内部 `.repo-memory-kit/bin/codebase-context resolve <实际代码目录> --context-json -`，输入对象 `{"projects": [...]}`，数组来自 `list_projects`。根目录仅有子索引时按任务涉及的子目录解析。用所选项目的 `index_status(verbose=true)` 核对 `worktree_root`、`index_root` 和 `head`，也可将 MCP 原结果作为输入对象的 `index_status` 字段交给同一命令。返回同根 `project_candidates` 时，将其中可核对的候选原状态传入 `index_status`；若多个候选都匹配，再按实际文件 coverage 选择。无 aek 安装时直接核对这些字段。
+2. Git 仓库用 `.repo-memory-kit/bin/codebase-context resolve <实际代码目录> --context-json -`。未知项目时直接使用 `list_projects(format="json")` 返回的 `projects`，保留每条 `root_path`；只有子索引时用实际代码子目录。项目已知时，传 `{"index_status": <index_status(format="json", verbose=true, diagnostics="none") 的对象>}` 一次核对工作树、索引根与 HEAD。返回 `PROJECT_STATUS_REQUIRED` 时补指定项目的状态或实际根；同根候选用实际状态与 coverage 决定。参数缺项先补齐，文本回退使用下方条件。无 aek 安装时直接核对同样的身份字段。
 3. `configured`、`visible`、`indexed`、`fresh` 分开记录。同阶段、同一工作树、代码身份和图谱代次复用已核验的结果及 coverage。新增候选只补本次缺口。写代码、Git/SVN 更新、切分支或合并后重验身份，即使没有源码 diff。当前批次最多一次显式刷新。
    `plan/observe` 返回 `refresh_token` 时，在有效期内执行索引；沿同一个工作树和工作单元调用内部
    `codebase-context refresh-result`，JSON 带原 `refresh_token` 与 `outcome=executed`（工具已执行，包括执行失败）

@@ -178,6 +178,35 @@ assert len(data["expanded"][0]["content"].encode("utf-8")) >= 32768, data
 ' && ok "已安装 Memory MCP 按引用展开所选中文目录 SDD" || bad "MCP 选择展开异常: $OUT"
 LEDGER="$P/.repo-memory-kit/context/sdd-mcp-test-bbbbbbbbbbbb.jsonl"
 cp "$LEDGER" "$T/sdd-mcp-before.jsonl"
+REUSE=$(printf '%s\n%s\n' "$EXPAND" "$OUT" | python3 -c '
+import json, sys
+request = json.loads(sys.stdin.readline())
+data = json.loads(json.load(sys.stdin)["result"]["content"][0]["text"])
+args = request["params"]["arguments"]
+args["query"] = "different wording for the same fact"
+args["context"].update(reuse_only=True, known_digests=[data["expanded"][0]["content_digest"]])
+print(json.dumps(request))
+')
+OUT=$(mcp_rpc "$REUSE")
+printf '%s\n' "$OUT" | python3 -c '
+import json, sys
+result = json.load(sys.stdin)["result"]
+data = json.loads(result["content"][0]["text"])
+assert not result["isError"] and data["returncode"] == 0, data
+assert data["reason"] == "REUSED_REFERENCES" and not data["needs_more_candidates"], data
+assert [row["path"] for row in data["reused"]] == ["docs/需求/合同迁移/需求分析.md"], data
+assert data["tool_calls"] == {"candidate_search": 0, "memory_open": 1, "capsule": 0}, data
+assert data["expanded"] == [] and data["output"] == "" and data["capsule"] is None, data
+assert len(result["content"][0]["text"].encode("utf-8")) < 4096, data
+' && cmp -s "$LEDGER" "$T/sdd-mcp-before.jsonl" \
+    && ok "已安装 Memory MCP 跨问法复用，不重新检索或交付正文" || bad "MCP 引用复用异常: $OUT"
+OUT=$(mcp_rpc "$(printf '%s' "$REUSE" | sed 's/"sdd"/"pitfall"/')")
+printf '%s\n' "$OUT" | python3 -c '
+import json, sys
+data = json.loads(json.load(sys.stdin)["result"]["content"][0]["text"])
+assert data["returncode"] == 0 and data["reason"] == "REUSE_MISS" and not data["reused"], data
+assert data["tool_calls"]["candidate_search"] == 0 and data["uncertainty"] == "truncated_unknown", data
+' && ok "Memory 引用复用仍校验当前过滤条件" || bad "MCP 引用过滤异常: $OUT"
 LOWER=$(printf '%s' "$REQ" | sed 's/"route":"standard"/"route":"bounded"/')
 OUT=$(mcp_rpc "$LOWER")
 printf '%s\n' "$OUT" | python3 -c '

@@ -1,6 +1,6 @@
 ---
 name: design-pipeline
-description: "为需要正式设计的需求编排产物、评审和冻结。适用于已确认需求的概要、UI、业务流程、详细设计和实施计划，以及设计修改和复审。"
+description: "为需求编排设计、评审和冻结；适用于扩充既有页面、UI 原型草稿、概要、业务流程、详细设计、实施计划和定向复审。"
 ---
 
 # 设计流水线
@@ -8,6 +8,8 @@ description: "为需要正式设计的需求编排产物、评审和冻结。适
 目标是交付可评审、可实现、可验证的设计。Author 提出设计，Reviewer 提交问题，维护者决定业务口径和人工签核，`doc-gate` 校验和发布凭证。
 
 由 `repo-delivery` 在确需正式设计的 Standard 或 Initiative 路线调用。Direct/Bounded 在已有任务载体记录必要决策，strict 治理等级本身不触发完整设计。显式入口为 Claude Code `/design-pipeline <SDD目录>`、Codex `$design-pipeline <SDD目录>`。
+
+扩充既有页面或绘制原型草稿时，先读 [UI 取证与原型](references/ui-reference-workflow.md)。定位当前页面的路由、组件、交互与现有截图，证据够用就开始局部设计。仅需讨论草稿时可在现有变更载体记录来源和缺项，进入正式设计时再沿登记包与原审批推进。
 
 ## 定位当前阶段
 

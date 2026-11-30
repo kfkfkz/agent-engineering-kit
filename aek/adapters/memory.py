@@ -108,14 +108,14 @@ def _read_source(repo: Path, rel: str, *, prefix_bytes: int | None = None) -> by
                                   dir_fd=parent_fd)
                 os.close(parent_fd)
                 parent_fd = next_fd
-            fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW,
+            fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                          dir_fd=parent_fd)
         finally:
             os.close(parent_fd)
     else:
         # Windows compatible mode: reparse-point precheck, not a hostile
         # concurrent-process TOCTOU guarantee. Never describe it as strict.
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
     try:
         status = os.fstat(fd)
         if not stat.S_ISREG(status.st_mode) or status.st_size > 1_000_000:
@@ -185,6 +185,25 @@ def _matches_filters(rel: str, content: bytes, types: tuple[str, ...],
             and (not types or derive_type(rel, frontmatter, body) in types)
             and (not status or derive_status(rel, frontmatter, body) == status)
             and (not module or module in str(frontmatter.get("module") or "")))
+
+
+def verify_delivered_source(repo: Path, path: str, digests: frozenset[str], *,
+                            scope: MemoryScope, types: tuple[str, ...] = (),
+                            status: str | None = None,
+                            module: str | None = None) -> tuple[str, str | None] | None:
+    """Validate a held body against the current visible source without querying the index."""
+    sources = ((None, repo),)
+    if path.startswith("docs/memory/"):
+        sources += scope.parent_worktrees
+    for origin_ref, root in sources:
+        try:
+            content = _read_source(root, path)
+            digest = hashlib.sha256(content).hexdigest()
+            if digest in digests and _matches_filters(path, content, types, status, module, scope, origin_ref):
+                return digest, origin_ref
+        except (OSError, StaleCandidate, UnicodeError):
+            continue
+    return None
 
 
 def zvec_filter(types: tuple[str, ...], status: str | None) -> str | None:

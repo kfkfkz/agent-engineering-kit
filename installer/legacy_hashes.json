@@ -993,6 +993,25 @@
       "lib-aek-adapters-ui_cdp-py": "canonical_sha256:92e08ba90ed820d8e033c9ebf1571753d1766c81b3441c6b0ed2a2a37fabe161",
       "lib-aek-adapters-ui_interactive_renderer-py": "canonical_sha256:29fec364d97ecb474ed1529122e8469b0d7574781c5e863d62484f2f6474a8a5"
     },
+    "9daf2c4": {
+      "req-tpl-test": "canonical_sha256:5ca9572a0ac075e2c78f9956008f31685a6769d0a80264b6ebc6cbc94bfcf91e",
+      "skill-agents-delivery-gate": "canonical_sha256:d8b2df5ddf0a7cb96f0f2bbfe36d461f1df122ab2ce760b6b3b9533781ea1570",
+      "skill-agents-delivery-gate-reference-review-evidence": "canonical_sha256:d2a363524414e9feaf6935ed4c004eee9cc33ade30db6328293f8304450ea00b",
+      "skill-agents-design-pipeline": "canonical_sha256:b4696c1a0c4e21ff36d85b2c65a44ae43bafdb3059b08a57e4b91af5696a6e6f",
+      "skill-agents-design-pipeline-reference-review-workflow": "canonical_sha256:b7a86277298d909eae8f6af0936df648b0790aa02374c2928d9634d034b0fc19",
+      "skill-agents-design-pipeline-reference-reviewer-issues": "canonical_sha256:0fb56fdfcd74926f92f7eeabdeb7da980e9ae0067fcb076501ab7be7ad383bf6",
+      "skill-agents-repo-delivery": "canonical_sha256:d33bc377c258b78efdc552cda010eb219dd36ec34ae18d44d326286423b3228f",
+      "skill-agents-security-review": "canonical_sha256:b2c11b57eb4919449da1cdb7b5509335e1f7dbe90e1f42bd53690b49408a068e",
+      "skill-agents-systematic-debugging": "canonical_sha256:5109cef007d246202f6fdec65bb46be713be1d430574c0c551d210b9a0c3e99b",
+      "skill-claude-delivery-gate": "canonical_sha256:d8b2df5ddf0a7cb96f0f2bbfe36d461f1df122ab2ce760b6b3b9533781ea1570",
+      "skill-claude-delivery-gate-reference-review-evidence": "canonical_sha256:d2a363524414e9feaf6935ed4c004eee9cc33ade30db6328293f8304450ea00b",
+      "skill-claude-design-pipeline": "canonical_sha256:b4696c1a0c4e21ff36d85b2c65a44ae43bafdb3059b08a57e4b91af5696a6e6f",
+      "skill-claude-design-pipeline-reference-review-workflow": "canonical_sha256:b7a86277298d909eae8f6af0936df648b0790aa02374c2928d9634d034b0fc19",
+      "skill-claude-design-pipeline-reference-reviewer-issues": "canonical_sha256:0fb56fdfcd74926f92f7eeabdeb7da980e9ae0067fcb076501ab7be7ad383bf6",
+      "skill-claude-repo-delivery": "canonical_sha256:d33bc377c258b78efdc552cda010eb219dd36ec34ae18d44d326286423b3228f",
+      "skill-claude-security-review": "canonical_sha256:b2c11b57eb4919449da1cdb7b5509335e1f7dbe90e1f42bd53690b49408a068e",
+      "skill-claude-systematic-debugging": "canonical_sha256:5109cef007d246202f6fdec65bb46be713be1d430574c0c551d210b9a0c3e99b"
+    },
     "a327ba4": {
       "skill-agents-security-review-reference-security-source": "canonical_sha256:2a24a038f82997f73998f8438d71e5f55f8dccdb0f416c6d92d49557fd84b39a",
       "skill-claude-security-review-reference-security-source": "canonical_sha256:2a24a038f82997f73998f8438d71e5f55f8dccdb0f416c6d92d49557fd84b39a"

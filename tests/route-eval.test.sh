@@ -570,6 +570,14 @@ assert result["selected_route"] == "bounded"
 assert "independent" in result["governance"]["risk_requirements"]["reviews"]
 assert generate(tmp / "public.json", "--kind", "feature", "--behavior", "public",
                 "--path", "src/api.py")["selected_route"] == "standard"
+startup = tmp / "startup.json"
+resolved = generate(startup, "--kind", "feature", "--behavior", "local",
+                    "--path", "discovery/**", "--path", "mask/**", "--modules", "2",
+                    "--intent-gaps", "material", "--reversibility", "moderate",
+                    "--uncertainty", "medium")
+assert resolved["selected_route"] == "standard"
+card = json.loads(startup.read_text(encoding="utf-8"))
+assert (card["intent_gaps"], card["reversibility"], card["uncertainty"]) == ("material", "moderate", "medium")
 before = target.read_bytes()
 second = subprocess.run(cmd + ["--make-card", str(target), "--kind", "docs",
                                "--behavior", "none", "--path", "README.md"], capture_output=True)

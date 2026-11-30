@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import stat
 import subprocess
@@ -135,6 +136,41 @@ class ValidationRunTests(unittest.TestCase):
         self.assertEqual(summary["check_result"]["returncode"], 0)
         self.assertEqual(self.bound_check(reuse=True, command=command)[1]["reason_code"],
                          "RECEIPT_UNREADABLE")
+
+    @unittest.skipUnless(shutil.which("git"), "Git checkout identity required")
+    def test_source_line_fingerprint_binds_region_file_revision_and_worktree(self) -> None:
+        def git(*args):
+            subprocess.run(["git", "-C", str(self.repo), *args], check=True,
+                           timeout=15, capture_output=True)
+
+        path = "code.py"
+        source = self.repo / path
+        source.write_bytes(b"a = 1\nb = 2\nc = 3\n")
+        git("init")
+        git("add", path)
+        git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+            "commit", "-m", "fixture")
+
+        def fingerprint(*mode, lines="2:3", repo=self.repo):
+            result = subprocess.run([sys.executable, str(RUNNER), "--repo", str(repo),
+                                     "--input", path, "--lines", lines, *mode],
+                                    capture_output=True, timeout=15, check=False)
+            self.assertEqual(result.stderr, b"")
+            return result.returncode, json.loads(result.stdout)
+
+        code, bound = fingerprint("--fingerprint")
+        self.assertEqual(code, 0)
+        mode = ("--verify-fingerprint", bound["scope_digest"])
+        self.assertEqual(fingerprint(*mode), (0, bound))
+        self.assertEqual(fingerprint(*mode, lines="1:2")[1]["reason_code"], "EVIDENCE_SCOPE_MISMATCH")
+
+        sibling = self.repo / "sibling"
+        git("worktree", "add", "--detach", str(sibling), "HEAD")
+        self.assertEqual((sibling / path).read_bytes(), source.read_bytes())
+        self.assertEqual(fingerprint(*mode, repo=sibling)[1]["reason_code"], "EVIDENCE_SCOPE_MISMATCH")
+
+        source.write_bytes(b"a = 8\nb = 2\nc = 3\n")
+        self.assertEqual(fingerprint(*mode)[1]["reason_code"], "EVIDENCE_SCOPE_MISMATCH")
 
     @unittest.skipIf(os.name == "nt", "POSIX child signal exit status")
     def test_signal_failure_preserves_native_status(self) -> None:

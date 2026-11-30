@@ -388,6 +388,13 @@ def _index_bytes(index: dict[str, Any]) -> bytes:
     return (json.dumps(index, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
 
 
+def _existing_png_parts(path: Any) -> tuple[str, ...]:
+    parts = relative_parts(path)
+    if any(part.startswith(".") for part in parts) or not parts[-1].casefold().endswith(".png"):
+        fail("existing image must be a visible repository-relative PNG")
+    return parts
+
+
 def _validate_stored_index(index: Any, change_id: str, requirement_dir: str, *, package=None) -> dict[str, Any]:
     root = _keys(index, {"schema_version", "change_id", "design_system", "coverage", "screenshots"}, {"requirement_dir"}, "index")
     if type(root["schema_version"]) is not int or root["schema_version"] != 1 or root["change_id"] != change_id:
@@ -401,7 +408,12 @@ def _validate_stored_index(index: Any, change_id: str, requirement_dir: str, *, 
         where = f"index.screenshots[{number}]"
         _keys(row, {"id", "page", "state", "purpose", "feature_ids", "acceptance_ids", "permissions",
                     "path", "placeholder_sha256", "validation", "prototype_refs", "applies_to"},
-              {"system_version", "viewport", "git_status", "git_staging", "git_warning"}, where)
+              {"system_version", "viewport", "git_status", "git_staging", "git_warning", "imported_from"}, where)
+        if "imported_from" in row:
+            origin = _keys(row["imported_from"], {"path", "sha256"}, set(), where + ".imported_from")
+            _existing_png_parts(origin["path"])
+            if type(origin["sha256"]) is not str or not DIGEST_RE.fullmatch(origin["sha256"]):
+                fail(f"{where}.imported_from.sha256 is invalid")
         src = {key: row[key] for key in ("id", "page", "state", "purpose", "feature_ids", "acceptance_ids", "permissions")}
         for key in ("system_version", "viewport"):
             if key in row:
@@ -643,7 +655,25 @@ def _remove_tree_at(parent_fd: Any, name: str) -> None:
     fs.rmdir(parent_fd, name)
 
 
-def _create_staging(parent_fd: Any, index: dict[str, Any], *, allow_identical: bool = True) -> None:
+def _copy_existing_png(repo_fd: Any, path: str, destination_fd: Any, name: str) -> dict[str, Any]:
+    parts = _existing_png_parts(path)
+    parent = fs.dup_dir(repo_fd)
+    try:
+        for part in parts[:-1]:
+            child = _open_child_dir(parent, part)
+            fs.close_dir(parent)
+            parent = child
+        _write_exclusive(destination_fd, name, _read_at(parent, parts[-1], MAX_FILE_BYTES))
+    finally:
+        fs.close_dir(parent)
+    digest, width, height, size = _validate_image_at(destination_fd, name)
+    return {"status": "valid", "bytes": size, "width": width, "height": height,
+            "content_sha256": digest.hex(), "validated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+
+
+def _create_staging(parent_fd: Any, index: dict[str, Any], *, allow_identical: bool = True,
+                    repo_fd: Any = None, existing_images: dict[str, str] | None = None) -> None:
+    existing_images = existing_images or {}
     stage_name = ".kit-stage-" + uuid.uuid4().hex
     fs.mkdir(parent_fd, stage_name, 0o700)
     stage_fd = _open_child_dir(parent_fd, stage_name)
@@ -651,7 +681,14 @@ def _create_staging(parent_fd: Any, index: dict[str, Any], *, allow_identical: b
         for row in index["screenshots"]:
             dir_fd = _mkdir_path(stage_fd, str(PurePosixPath(row["path"]).parent))
             try:
-                _write_exclusive(dir_fd, PurePosixPath(row["path"]).name, b"")
+                name = PurePosixPath(row["path"]).name
+                if row["id"] in existing_images:
+                    source = existing_images[row["id"]]
+                    validation = _copy_existing_png(repo_fd, source, dir_fd, name)
+                    row["validation"] = validation
+                    row["imported_from"] = {"path": source, "sha256": validation["content_sha256"]}
+                else:
+                    _write_exclusive(dir_fd, name, b"")
             finally:
                 fs.close_dir(dir_fd)
         _write_exclusive(stage_fd, INDEX_NAME, _index_bytes(index))
@@ -683,9 +720,9 @@ def _create_staging(parent_fd: Any, index: dict[str, Any], *, allow_identical: b
         raise
 
 
-def _v2_request(request, operation, change_id, requirement_dir, extra):
+def _v2_request(request, operation, change_id, requirement_dir, extra, *, optional=()):
     value = _keys(request, {'schema_version', 'change_id', 'requirement_dir', 'targets',
-                            'expected_index_sha256'} | set(extra), set(), operation + ' v2')
+                            'expected_index_sha256'} | set(extra), set(optional), operation + ' v2')
     if (type(value['schema_version']) is not int or value['schema_version'] != 2
             or value['change_id'] != change_id or value['requirement_dir'] != requirement_dir):
         fail(operation + ' v2 identity does not match control-side arguments')
@@ -779,12 +816,20 @@ def _scaffold_v2(repo_root, request, change_id=None, requirement_dir=None, *, pa
     requirement_dir = _requirement_dir(requirement_dir if requirement_dir is not None else request.get('requirement_dir'), registered=package is not None)
     if package is None:
         _validate_requirement_identity(change_id, requirement_dir)
-    value = _v2_request(request, 'scaffold', change_id, requirement_dir, {'design_system', 'coverage', 'screenshots'})
+    value = _v2_request(request, 'scaffold', change_id, requirement_dir, {'design_system', 'coverage', 'screenshots'},
+                        optional={'existing_images'})
     index, _ = validate_request({key: item for key, item in {**value, 'schema_version': 1}.items()
-                                if key not in {'targets', 'expected_index_sha256'}}, package=package)
+                                if key not in {'targets', 'expected_index_sha256', 'existing_images'}}, package=package)
+    existing_images = value.get('existing_images', {})
+    if not isinstance(existing_images, dict) or not existing_images.keys() <= {row["id"] for row in index["screenshots"]}:
+        fail('existing_images must map declared screenshot IDs to repository-relative PNGs')
+    for path in existing_images.values():
+        _existing_png_parts(path)
     repo_fd = _open_absolute_dir(repo_root)
     try:
         if value['expected_index_sha256'] is not None:
+            if existing_images:
+                fail('existing_images can only seed a new material index')
             parent, root = _material_root(repo_fd, requirement_dir, package=package)
             fs.close_dir(parent)
             try:
@@ -795,7 +840,8 @@ def _scaffold_v2(repo_root, request, change_id=None, requirement_dir=None, *, pa
                     def static_scope(item):
                         return {**{key: val for key, val in item.items() if key != 'screenshots'},
                             'screenshots': [{**{key: val for key, val in row.items()
-                                if key not in {'validation', 'prototype_refs', 'git_status', 'git_staging', 'git_warning', 'applies_to'}},
+                                if key not in {'validation', 'prototype_refs', 'git_status', 'git_staging', 'git_warning',
+                                               'applies_to', 'imported_from'}},
                                 'applies_to': [{key: val for key, val in context.items()
                                     if key not in {'content_review', 'freshness'}} for context in row['applies_to']]}
                                 for row in item['screenshots']]}
@@ -825,11 +871,11 @@ def _scaffold_v2(repo_root, request, change_id=None, requirement_dir=None, *, pa
                 if set(selected) != {row['id'] for row in index['screenshots']}:
                     fail('scaffold v2 targets must exactly name the initial screenshot set')
                 _check_package_current(repo_fd, requirement_dir, package)
-                _create_staging(parent, index, allow_identical=False)
+                _create_staging(parent, index, allow_identical=False, repo_fd=repo_fd, existing_images=existing_images)
                 root = _open_child_dir(parent, 'ui-reference')
                 try:
                     actual, raw = _load_index(root, change_id, requirement_dir, package=package)
-                    _check_update_images(root, actual, set())
+                    _check_update_images(root, actual, set(existing_images))
                     return _v2_result(repo_root, actual, raw, 'scaffold', selected, 'created_or_identical', package=package)
                 finally:
                     fs.close_dir(root)

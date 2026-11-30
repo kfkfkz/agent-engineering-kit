@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 
 from aek.adapters.capsule import CapsuleStore
-from aek.adapters.memory import StaleCandidate, fallback_candidates, read_candidate
+from aek.adapters.memory import StaleCandidate, fallback_candidates, read_candidate, verify_delivered_source
+from aek.adapters.memory_scope import resolve_memory_scope
 from aek.adapters.telemetry import ContextLedger
 from aek.application.memory_recall import recall_context
 from aek.core.context.budget import resolve_context_budget
@@ -117,6 +118,43 @@ class MemoryRecallServiceTests(unittest.TestCase):
         self.assertEqual(result.selected_path, "mcp")
         self.assertEqual(result.reason_code, "MCP_AVAILABLE")
         self.assertEqual(result.tool_calls["candidate_search"], 1)
+
+    def test_known_paths_reuse_without_new_search_or_delivery(self) -> None:
+        opened = self.recall("standard").expanded[0]
+        verified_paths = []
+
+        def unexpected(*args):
+            self.fail("reference-only recall queried candidates or expanded a body")
+
+        def verify(repo, path, digests):
+            verified_paths.append(path)
+            return verify_delivered_source(repo, path, digests, scope=resolve_memory_scope(repo))
+
+        ledger = ContextLedger(self.repo / "standard.jsonl")
+        before = ledger.read()
+
+        def reuse(stage="routing", session="session-standard", paths=(opened.path,)):
+            return recall_context(
+                self.repo, "same fact asked differently",
+                resolve_context_budget("standard", stage, "quick"), ledger,
+                session_id=session, subject_digest="a" * 64, risk_required=False,
+                candidate_search=unexpected, candidate_read=unexpected, verify_source=verify,
+                known_digests=(opened.content_digest,), expand_paths=paths)
+
+        result = reuse(paths=(opened.path, "docs/unseen.md"))
+        self.assertEqual(result.reason, "REUSE_MISS")
+        self.assertEqual([item.path for item in result.reused], [opened.path])
+        self.assertEqual(result.tool_calls, {"candidate_search": 0, "memory_open": 1, "capsule": 0})
+        self.assertEqual(result.expanded, ())
+        self.assertEqual(reuse().reason, "REUSED_REFERENCES")
+        self.assertFalse(reuse(session="new-session").reused)
+        self.assertFalse(reuse(stage="design").reused)
+        self.assertEqual(verified_paths, [opened.path, opened.path])
+
+        (self.repo / opened.path).write_text("# changed\n", encoding="utf-8")
+        stale = reuse()
+        self.assertEqual((stale.reason, stale.reused), ("REUSE_MISS", ()))
+        self.assertEqual(ledger.read(), before)
 
     def test_bounded_caps_candidates_and_opened_bodies(self) -> None:
         result = self.recall("bounded")

@@ -89,6 +89,7 @@ def recall_context(
     purpose: str = "target_evidence",
     known_digests: tuple[str, ...] = (),
     expand_paths: tuple[str, ...] | None = None,
+    verify_source: Callable[[Path, str, frozenset[str]], tuple[str, str | None] | None] | None = None,
 ) -> MemoryRecallResult:
     if not isinstance(query, str) or not query.strip():
         raise ValueError("memory query is required")
@@ -97,7 +98,7 @@ def recall_context(
     validate_context_session_id(session_id)
     validate_context_subject_digest(subject_digest)
     known = set(validate_known_digests(known_digests))
-    requested = None if expand_paths is None else frozenset(validate_expand_paths(expand_paths))
+    requested = None if expand_paths is None else validate_expand_paths(expand_paths)
     history = ledger.read()
     validate_route_history(history, budget.route)
     previously_delivered = {
@@ -116,6 +117,33 @@ def recall_context(
         raise ValueError("lookup plan is invalid")
     if lookup_plan.selected_path == "stop":
         raise ValueError(f"lookup is stopped: {lookup_plan.reason_code}")
+    if verify_source is not None:
+        if not requested or not known:
+            raise ValueError("reuse-only recall requires explicit paths and known digests")
+        reused = []
+        checked = 0
+        for path in requested[:budget.memory_expand_limit]:
+            digests = frozenset(digest for delivered_path, digest in previously_delivered
+                                if delivered_path == path)
+            if not digests:
+                continue
+            checked += 1
+            match = verify_source(repo, path, digests)
+            if match is not None:
+                reused.append(ReusedMemory(path, *match))
+        missing = len(reused) < len(requested)
+        report = report_for_budget(
+            ledger, budget, coverage="partial",
+            expected_channels=("host_native", "memory_candidate", "memory_open"),
+            observed_channels=None, bypass_detected=False)
+        return MemoryRecallResult(
+            CandidateSet("fallback", (), False, "fallback"), (), missing,
+            "REUSE_MISS" if missing else "REUSED_REFERENCES", None, False, report,
+            lookup_plan.selected_path, lookup_plan.reason_code,
+            lookup_plan.capability_snapshot.as_dict(),
+            "truncated_unknown" if missing else lookup_plan.uncertainty,
+            report.delivered_bytes,
+            {"candidate_search": 0, "memory_open": checked, "capsule": 0}, tuple(reused))
     batch = candidate_search(repo, query)
     if not isinstance(batch, CandidateSet):
         raise ValueError("candidate adapter returned an invalid batch")

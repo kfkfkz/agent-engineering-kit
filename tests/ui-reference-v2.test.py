@@ -4,6 +4,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -86,6 +87,69 @@ class UiReferenceV2Tests(unittest.TestCase):
             self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
             self.assertEqual(json.loads(result.stdout)['status'], 'CONFLICT')
             self.assertEqual((self.material_root / '截图索引.json').read_bytes(), before)
+
+    def test_scaffold_seeds_existing_png_and_reserves_only_missing_state(self):
+        source = self.repo / '现有页面/创建.png'
+        source.parent.mkdir()
+        original = fixture.png_bytes(width=4, height=2)
+        source.write_bytes(original)
+        request = self.request()
+        request['existing_images'] = {'P1': '现有页面/创建.png'}
+
+        result = self.call('scaffold', request)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        targets = json.loads(result.stdout)['targets']
+        self.assertEqual([row['next_action'] for row in targets], ['VERIFY_APPLICABILITY', 'REPLACE_IMAGE'])
+        self.assertEqual(targets[0]['contexts'][0]['applicability'], 'unverified')
+        self.assertEqual(targets[0]['contexts'][0]['freshness'], 'unknown')
+        index, digest = self.index()
+        imported = index['screenshots'][0]
+        self.assertEqual(imported['imported_from'],
+                         {'path': '现有页面/创建.png', 'sha256': hashlib.sha256(original).hexdigest()})
+        self.assertEqual(imported['validation']['content_sha256'], imported['imported_from']['sha256'])
+        self.assertEqual(Path(targets[0]['full_path']).read_bytes(), original)
+        self.assertEqual(Path(targets[1]['full_path']).read_bytes(), b'')
+
+        request['expected_index_sha256'] = digest
+        self.assertNotEqual(self.call('scaffold', request).returncode, 0)
+        request.pop('existing_images')
+        self.assertEqual(self.call('scaffold', request).returncode, 0)
+        self.assertEqual(self.index(), (index, digest))
+
+        selected = dict(schema_version=2, change_id='CHG-014', requirement_dir='014-中文需求',
+                        targets=['P1'], expected_index_sha256=digest)
+        Path(targets[0]['full_path']).write_bytes(fixture.png_bytes(width=5, height=2))
+        self.assertEqual(self.call('validate', selected).returncode, 4)
+        replaced = self.index()[0]['screenshots'][0]
+        self.assertEqual(replaced['imported_from'], imported['imported_from'])
+        self.assertNotEqual(replaced['validation']['content_sha256'], replaced['imported_from']['sha256'])
+        self.assertEqual(source.read_bytes(), original)
+
+    def test_invalid_existing_png_leaves_material_root_unpublished(self):
+        (self.repo / 'broken.png').write_bytes(b'not PNG')
+        request = self.request()
+        for source in ('../outside.png', 'broken.png', 'missing.png'):
+            request['existing_images'] = {'P1': source}
+            with self.subTest(source=source):
+                result = self.call('scaffold', request)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertFalse(self.material_root.exists())
+                self.assertEqual(list(self.material_root.parent.glob('.kit-stage-*')), [])
+
+    @unittest.skipIf(os.name == 'nt', 'requires symlink creation privileges')
+    def test_seed_png_refuses_symlinked_file_or_parent(self):
+        outside = self.repo.parent / 'outside'
+        outside.mkdir()
+        image = outside / 'image.png'
+        image.write_bytes(fixture.png_bytes())
+        (self.repo / 'alias.png').symlink_to(image)
+        (self.repo / 'alias').symlink_to(outside, target_is_directory=True)
+        request = self.request()
+        for source in ('alias.png', 'alias/image.png'):
+            with self.subTest(source=source):
+                request['existing_images'] = {'P1': source}
+                self.assertEqual(self.call('scaffold', request).returncode, 2)
+                self.assertFalse(self.material_root.exists())
 
     def ready_image(self):
         self.assertEqual(self.call('scaffold', self.request()).returncode, 0)

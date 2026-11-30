@@ -49,12 +49,15 @@ AEK 的记忆 MCP 与 codebase-memory MCP 处理不同的信息：
 代码编辑、生成器写入、Git/SVN 更新、切分支或合并后，Agent 在下一次结构查询或交付前重新核对索引。后台已追平时复用；否则同一变更批次最多显式刷新一次，再检查覆盖情况。配置文件存在只证明 configured，不能证明工具 visible、仓库 indexed 或图谱 fresh。
 
 使用 Git worktree 时，从实际改动所在目录匹配索引，并核对工作树根目录和 HEAD。若索引建在子项目，按任务涉及的子项目分别查图。索引覆盖有缺口时，继续用图谱查已覆盖路径，对缺口读取对应源码。
+已知图谱项目时，可将 `index_status(format="json", verbose=true, diagnostics="none")` 的对象放入 `index_status`，直接交给 `codebase-context resolve`。只有名称时，`PROJECT_STATUS_REQUIRED` 会列出待补的项目。
 
 Memory 单独绑定实际工作树和分支。多工作树时，Agent 从 `memory-recall --scope-info <当前工作树根>` 获取 `scope_digest` 后交给 MCP。MCP 绑定不匹配时，由同机可用的 CLI 对当前工作树检索。子分支可读取父分支显式标为 `inherit` 的经验。环境记忆使用 `worktree`，同级分支各自取证。索引和缓存按当前范围校验。
 
 AEK 注册的 MCP 工具为 `memory_recall`、`memory_build`、`domain_check`、`kit_status`，均绑定安装目标仓库。codebase-memory 的工具由其独立运行时提供。
 
 `memory_recall` 的 `context.compact: true` 默认交付候选摘要、路径和摘要指纹。需要正文时保持查询与任务身份，在 `context.expand_paths` 中指定候选路径。CLI 对应 `--context-json --candidates-only` 或 `--context-json --expand-path <候选路径>`。候选摘要可用于选择来源，审查结论以核验过的来源为证。
+
+已读正文仍有效时直接引用。需要重新核对当前来源时，传 `context.reuse_only: true`、`compact: true`、待核对的 `expand_paths` 和仍持有的 `known_digests`。工具只验证同工作树、同任务阶段已交付的引用，不重跑检索、不返回正文。`REUSE_MISS` 表示至少一项未核实，按需补查。CLI 对应 `--reuse-only --expand-path <路径> --known-digest <摘要>`。
 
 语义检索的可选依赖是 `zvec`。将它安装到 MCP 使用的 Python 环境后，在项目目录重建索引：
 
@@ -126,6 +129,8 @@ docs/03-SDD/NNN-名称/
 计划首次通过时保存执行前基线。执行期可更新 checkbox 和执行记录；任务定义、预计范围或验证方式变化仍需重新评审。完成后统一 closeout，绑定任务清单和测试方案的完整终态哈希。
 
 ### UI 截图与原型确认
+
+扩充既有前端或做原型草稿时，先用 `design-pipeline` 核对当前页面源码和已有截图。新建截图索引时，v2 `scaffold` 接受按截图 ID 指定的 `existing_images`，直接导入仓库内选定的 PNG，只为缺项生成占位。来源和摘要保存在索引中，视觉适用性和当前性继续走原确认。
 
 旧双目录使用相同的 `NNN-名称`。例如 `003-查询列表` 对应 `CHG-003`，截图请求和后续校验沿用这一对目录参数。新版登记包使用 `--package-ref`，从包元数据取得机器 ID 和材料根。
 
@@ -289,7 +294,7 @@ doctor 还会比较团队治理规则与当前默认规则，列出缺失和不�
 
 ## 开发与验证
 
-单仓库单会话变更可用 `route-eval <根> --make-card <新卡> --kind bug --behavior local --path <仓库相对路径>` 生成卡片并裁决。用重复的 `--path`、`--risk` 和可选的 `--modules` 表达已知范围。复杂任务继续用 `--init` 模板和 `--card` 提交事实。
+单仓库单会话变更先用 `route-eval <根> --make-card <新卡> --kind bug --behavior local --path <仓库相对路径>` 生成卡片并裁决，再按路线开展取证。用重复的 `--path`、`--risk` 和可选的 `--modules` 表达已知范围。可用 `--intent-gaps`、`--reversibility`、`--uncertainty` 记录已知缺口和回退难度。多仓库或已有正式卡可继续用 `--card`。
 
 使用 `repo-delivery` 时，Git 任务在首次编辑前记录已确认的变更范围。每批候选编辑先核对范围。实质扩围单独确认，交付再用同一基线核对暂存区、工作区和未忽略的未跟踪文件。未入库的 aek 运行日志和缓存从范围快照排除。该检查通过 Skill 和交付门禁执行，直接使用编辑器或 shell 仍可绕过写入前检查。非 Git 项目沿用任务记录和 VCS 差异核验。
 
@@ -301,6 +306,8 @@ doctor 还会比较团队治理规则与当前默认规则，列出缺失和不�
 跨阶段复用时传 `--repo <Git 根> --receipt <新回执文件>`，由工具计算当前工作树和 Git 可见差异。依赖范围可完整列举时，用重复的 `--input <仓库相对文件>` 定向绑定，例如测试数据和对应源码。随后依赖发生变化时，只重验受影响的条目。日志和回执放仓库外或已忽略的任务状态目录。
 
 用 `--scope <当前元数据文件>` 附带适用环境、租户和策略等非秘密标识。外部状态由宿主重新核实。只有 `--scope` 的旧用法仍可用。复验用同一工作目录、日志和命令，再加 `--reuse`。当前输入、命令或日志不匹配时，原回执失效。可信宿主也可用 `--fingerprint` 和 `--verify-fingerprint` 核对检索证据的输入身份，并继续核对工具来源与覆盖。
+
+已读取源码片段时，可以对单个 `--input` 加 `--lines <起行:止行>` 记录精确引用。摘要绑定工作树、文件版本和行区间，换个问题仍可引用同一片段。文件任意位置变化后需重新核实受影响的引用。
 
 [CI 工作流](.github/workflows/ci.yml) 是自动验证清单的来源，覆盖 Ubuntu 全量回归、ShellCheck、archify 实际执行和原生 Windows 生命周期。新增 Python 行为套件由测试运行器自动发现。
 

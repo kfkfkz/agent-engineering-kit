@@ -388,6 +388,10 @@ def _make_card(repo: Path, args: argparse.Namespace) -> dict[str, Any]:
     card = _template()
     card.update(work_kind=args.kind, behavior_change=args.behavior,
                 risk_overlays=list(dict.fromkeys(args.risk or [])))
+    for field in ("intent_gaps", "reversibility", "uncertainty"):
+        value = getattr(args, field)
+        if value is not None:
+            card[field] = value
     card["footprint"]["planned_paths"] = list(dict.fromkeys(args.path))
     if args.modules is not None:
         card["footprint"]["modules"] = args.modules
@@ -419,6 +423,9 @@ def main() -> int:
     card_input.add_argument("--path", action="append", metavar="PATH", help="仓库相对路径或 glob，可重复")
     card_input.add_argument("--risk", action="append", choices=sorted(RISK_OVERLAYS), help="风险要求，可重复")
     card_input.add_argument("--modules", type=int, help="独立模块数，默认 1")
+    card_input.add_argument("--intent-gaps", choices=INTENT_GAPS, help="已发现的需求缺口，默认 none")
+    card_input.add_argument("--reversibility", choices=REVERSIBILITY, help="实际回退难度，默认 easy")
+    card_input.add_argument("--uncertainty", choices=UNCERTAINTY, help="已发现的技术不确定性，默认 low")
     parser.add_argument("--propose", action="append", metavar="PATH", help="写入前核对拟改路径，可重复")
     parser.add_argument("--material-change", action="store_true", help="报告现有路径内的新行为或边界变化")
     parser.add_argument("--amend-scope", metavar="NEW_FILE", help="确认扩围后保存继承原基线的新范围")
@@ -429,7 +436,8 @@ def main() -> int:
     if args.make_card:
         if args.card or args.init or not (args.kind and args.behavior and args.path):
             parser.error("--make-card 需要 --kind、--behavior 和 --path，并独占卡片入口")
-    elif any(value is not None for value in (args.kind, args.behavior, args.path, args.risk, args.modules)):
+    elif any(value is not None for value in (args.kind, args.behavior, args.path, args.risk, args.modules,
+                                            args.intent_gaps, args.reversibility, args.uncertainty)):
         parser.error("生成卡片参数需要 --make-card")
     if ((args.propose or args.material_change or args.amend_scope) and not args.scope
             or bool(args.confirmation and args.confirmation.strip()) != bool(args.start_scope or args.amend_scope)

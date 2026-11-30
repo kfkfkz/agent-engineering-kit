@@ -64,6 +64,10 @@ def _git(scope: Path, *args: str) -> str | None:
 
 def _resolve_project(scope: Path, projects: object, status: object = None) -> dict[str, object]:
     """Select an index inside the actual checkout, including a nested scope."""
+    if status is not None and not isinstance(status, dict):
+        raise ValueError("codebase index status must be an object")
+    if projects is None and status is not None:
+        projects = [{"name": status.get("project"), "root_path": status.get("root_path")}]
     if not scope.is_dir() or not isinstance(projects, list):
         raise ValueError("codebase resolution needs a directory and a project list")
     root = _git(scope, "--show-toplevel")
@@ -71,11 +75,19 @@ def _resolve_project(scope: Path, projects: object, status: object = None) -> di
     head = _git(worktree, "--verify", "HEAD") if root else None
     branch = _git(worktree, "--abbrev-ref", "HEAD") if head else None
     candidates = []
+    missing_roots = set()
     for project in projects:
         if not isinstance(project, dict):
             raise ValueError("codebase project must be an object")
         name, path = project.get("name"), project.get("root_path")
-        if not isinstance(name, str) or not name or not isinstance(path, str) or not Path(path).is_absolute():
+        if not isinstance(name, str) or not name:
+            raise ValueError("codebase project name or root is invalid")
+        if path is None and status is not None and status.get("project") == name:
+            path = status.get("root_path")
+        if path is None:
+            missing_roots.add(name)
+            continue
+        if not isinstance(path, str) or not Path(path).is_absolute():
             raise ValueError("codebase project name or root is invalid")
         index_root = Path(path).resolve()
         if index_root.is_relative_to(worktree):
@@ -88,22 +100,25 @@ def _resolve_project(scope: Path, projects: object, status: object = None) -> di
               else "PROJECT_SCOPE_REQUIRED" if nested else "PROJECT_NOT_INDEXED")
     selected = names[0] if len(names) == 1 else None
     status_matches = False
-    if names and status is not None:
-        if not isinstance(status, dict):
-            raise ValueError("codebase index status must be an object")
+    if missing_roots:
+        reason = "PROJECT_STATUS_REQUIRED"
+        selected = None
+    elif names and status is not None:
         git = status.get("git")
         status_matches = (status.get("project") in names and status.get("status") == "ready"
                           and isinstance(status.get("root_path"), str)
                           and Path(status["root_path"]).resolve() == index_root
                           and (not root or isinstance(git, dict) and bool(head)
                                and git.get("head_sha") == head and isinstance(git.get("worktree_root"), str)
-                               and Path(git["worktree_root"]).resolve() == worktree))
+                               and Path(git["worktree_root"]).resolve() == worktree
+                               and (branch in (None, "HEAD") or git.get("branch", branch) == branch)))
         if status_matches:
             selected = status["project"]
             reason = "PROJECT_MATCH"
         else:
             reason = "PROJECT_STATUS_MISMATCH"
-    return {
+            selected = None
+    output = {
         "reason_code": reason,
         "worktree_root": str(worktree),
         "scope_root": str(scope),
@@ -115,6 +130,9 @@ def _resolve_project(scope: Path, projects: object, status: object = None) -> di
         "nested_scopes": nested if not names else [],
         "status_matches": status_matches,
     }
+    if missing_roots:
+        output["missing_root_projects"] = sorted(missing_roots)
+    return output
 
 
 def _reserve_for_plan(store: CodebaseStateStore, state: DirtyState,
@@ -223,7 +241,7 @@ def main() -> int:
         repo = Path(args.repo).resolve()
         value = _context(args.context_json)
         if args.action == "resolve":
-            output = _resolve_project(repo, value["projects"], value.get("index_status"))
+            output = _resolve_project(repo, value.get("projects"), value.get("index_status"))
         else:
             store = _scope(repo, value)
             with store.locked():

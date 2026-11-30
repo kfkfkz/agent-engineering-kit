@@ -107,6 +107,8 @@ TOOLS = [
                         "known_digests": {"type": "array", "maxItems": 16,
                                           "items": {"type": "string", "pattern": CONTEXT_SUBJECT_PATTERN},
                                           "description": "当前同一会话仍持有的展开正文摘要"},
+                        "reuse_only": {"type": "boolean",
+                                       "description": "用 compact、expand_paths 和 known_digests 只核对已读引用；不检索候选或返回正文"},
                     },
                     "required": ["schema_version", "route", "subject_digest", "session_id"],
                     "additionalProperties": False,
@@ -212,6 +214,8 @@ def tool_memory_recall(args):
                 cmd_args.append("--candidates-only")
         for digest in context.get("known_digests", ()):
             cmd_args.extend(["--known-digest", digest])
+        if context.get("reuse_only", False):
+            cmd_args.append("--reuse-only")
     rc, out, err = run_cli("memory-recall", cmd_args, target)
     response = {"returncode": rc, "output": out.strip(), "scope_digest": scope.digest,
                 "error": err.strip() if rc != 0 else ""}
@@ -261,7 +265,7 @@ def _validate_memory_context(context):
         return "context must be an object"
     allowed = {"schema_version", "route", "stage", "purpose",
                "subject_digest", "session_id", "risk_required", "compact", "known_digests",
-               "expand_paths"}
+               "expand_paths", "reuse_only"}
     unknown = sorted(set(context) - allowed)
     if unknown:
         return "context contains unknown fields: " + ", ".join(unknown)
@@ -292,6 +296,10 @@ def _validate_memory_context(context):
             validate_known_digests(context["known_digests"])
         except ValueError as exc:
             return "context " + str(exc)
+    if "reuse_only" in context and type(context["reuse_only"]) is not bool:
+        return "context reuse_only must be boolean"
+    if context.get("reuse_only") and not (context.get("expand_paths") and context.get("known_digests")):
+        return "context reuse_only requires compact=true, expand_paths and known_digests"
     if "purpose" in context and (not isinstance(context["purpose"], str)
                                   or context["purpose"] not in CONTEXT_PURPOSES):
         return "context purpose must be one of: " + ", ".join(sorted(CONTEXT_PURPOSES)) + "; put business details in query"

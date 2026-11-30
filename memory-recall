@@ -62,7 +62,7 @@ from dataclasses import asdict
 from aek.adapters.capsule import CapsuleStore
 from aek.adapters.memory import (
     StaleCandidate, _matches_filters, _read_source, _scoped_generation, derive_status,
-    derive_type, parse_frontmatter, read_candidate, search_candidates, zvec_filter,
+    derive_type, parse_frontmatter, read_candidate, search_candidates, verify_delivered_source, zvec_filter,
 )
 from aek.adapters.memory_scope import resolve_memory_scope
 from aek.adapters.telemetry import ContextLedger
@@ -642,6 +642,8 @@ def main():
     ap.add_argument("--risk-required", action="store_true")
     ap.add_argument("--known-digest", action="append", default=[],
                     help="结构化检索中当前会话已持有的正文 SHA-256，可重复")
+    ap.add_argument("--reuse-only", action="store_true",
+                    help="仅核对 --expand-path 和 --known-digest 引用，不检索候选或返回正文")
     ap.add_argument("--compact-json", action="store_true",
                     help="结构化检索输出紧凑 JSON")
     expansion = ap.add_mutually_exclusive_group()
@@ -652,14 +654,19 @@ def main():
     ap.add_argument("--lookup-channel", choices=("cli", "mcp"), default="cli",
                     help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    if (args.known_digest or args.compact_json or args.candidates_only or args.expand_path) and not args.context_json:
-        ap.error("--known-digest、--compact-json、--candidates-only 和 --expand-path 需要 --context-json")
+    if (args.known_digest or args.compact_json or args.candidates_only or args.expand_path
+            or args.reuse_only) and not args.context_json:
+        ap.error("扩展召回选项需要 --context-json")
     try:
         known_digests = validate_known_digests(args.known_digest)
         expand_paths = (validate_expand_paths(args.expand_path or [])
                         if args.candidates_only or args.expand_path else None)
     except ValueError as exc:
         ap.error(str(exc))
+    if args.reuse_only and (not expand_paths or not known_digests):
+        ap.error("--reuse-only 需要 --expand-path 和 --known-digest")
+    if args.reuse_only and args.top is not None and args.top < len(expand_paths):
+        ap.error("--reuse-only 的指定路径数超过 --top")
 
     # --rebuild/--check/--list 模式下，单个位置参数视为目标仓库而非查询文本。
     if args.rebuild or args.check or args.list or args.scope_info:
@@ -719,6 +726,11 @@ def main():
         candidate_limit = budget.memory_candidate_limit
         if args.top is not None:
             candidate_limit = min(candidate_limit, args.top)
+
+        def verify_source(root, path, digests):
+            return verify_delivered_source(root, path, digests, scope=scope, types=types,
+                                           status=args.status, module=args.module)
+
         try:
             result = recall_context(
                 repo, args.query, budget, ledger, session_id=args.session,
@@ -736,7 +748,8 @@ def main():
                     cli_available=True, bounded_text_available=True,
                     evidence=(f"adapter:{args.lookup_channel}",))),
                 purpose=args.purpose, known_digests=known_digests,
-                expand_paths=expand_paths)
+                expand_paths=expand_paths,
+                verify_source=verify_source if args.reuse_only else None)
             if resolve_memory_scope(repo) != scope:
                 raise StaleCandidate("Memory 工作树或分支在检索期间发生变化")
         except (OSError, ValueError) as exc:
