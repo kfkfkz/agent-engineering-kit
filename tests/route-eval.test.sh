@@ -592,5 +592,44 @@ else
 fi
 
 echo
+python3 - "$KIT" "$REPO" "$T" <<'PY' \
+    && ok "计划交接识别跨模块扩围，认可已批准的子范围" \
+    || bad "计划范围交接裁决异常"
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+kit, repo, temp = map(Path, sys.argv[1:])
+route = [sys.executable, str(kit / "route-eval"), str(repo), "--json"]
+plan = temp / "handoff.md"
+card = temp / "handoff-bounded.json"
+updated = temp / "handoff-standard.json"
+def make(target, *flags):
+    subprocess.run(route + ["--make-card", str(target), "--kind", "feature",
+                            "--behavior", "local", *flags], check=True, capture_output=True)
+
+def check(target, text):
+    plan.write_bytes(text.encode("utf-8"))
+    result = subprocess.run(route + ["--card", str(target), "--plan-file", str(plan)], capture_output=True)
+    return result.returncode, json.loads(result.stdout) if result.stdout else {}
+
+scope = "### T1：页面\n- 预计修改范围：\n  - `frontend/system/list/**`（仅本页）\n- 验证方式：按验收\n"
+cross = "\n### T2：回调\n- 预计修改范围：`backend/gateway/config.yaml`\n"
+make(card, "--path", "frontend/system/**")
+rc, single = check(card, scope.replace("\n", "\r\n"))
+assert rc == 0 and single["selected_route"] == "bounded", single
+rc, drift = check(card, scope + cross)
+assert rc == 2 and drift["plan_scope"]["status"] == "REVIEW_REQUIRED", drift
+assert drift["unplanned_files"] == ["backend/gateway/config.yaml"]
+make(updated, "--modules", "2", "--path", "frontend/system/**", "--path", "backend/gateway/**")
+rc, decision = check(updated, scope + cross)
+assert rc == 0 and decision["selected_route"] == "standard", decision
+assert check(card, scope.replace("frontend/system/list/**", "frontend/**"))[0] == 2
+assert check(card, scope.replace("frontend/system/list/**", "../other.java"))[0] == 3
+assert check(card, scope.replace("`frontend/system/list/**`（仅本页）", "待定"))[0] == 3
+assert check(card, scope + "\n```md\n" + cross + "```\n")[0] == 0
+PY
+
 echo "route-eval 测试: $pass 通过, $fail 失败"
 [ "$fail" = 0 ]

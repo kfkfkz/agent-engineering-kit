@@ -22,6 +22,8 @@
 
 把本轮受控输入、已确认验收及直接影响和 [评审问题与定位格式](reviewer-issues.md) 交给 Reviewer。全文送审仍按这次已确认的任务范围评审，Reviewer 只报告该范围内可行动的问题及证据。Author 定向修订，Gate 裁决。上游问题标 `upstream: true`，交维护者决定，并按实际前置变化重审受影响阶段。
 
+详细设计与计划交接时，沿 A/F/D/T 引用提供同一承诺在上游、当前设计和任务验收中的实际段落；有 UI 时提供相关原型区域。复用现有 `reference_sections` 等受控材料，只补影响结论的缺口。同一承诺出现冲突时归入现有 `consistency` 问题，引用两侧位置和受影响 ID；机器校验仍由原门禁裁决。
+
 ## 保存结果与重审
 
 - 保存 `reviews/<阶段>.issues.json` 和 `reviews/<阶段>.review-receipt.json`。无定位澄清时保存原 receipt；仅实际 Reviewer 可补 `issue_locations`，其余输入绑定字段保持原样。历史 occurrence 不反写，保存的 receipt 表示送审输入身份。

@@ -101,6 +101,35 @@
       "skill-claude-design-pipeline": "canonical_sha256:956ad7e0d5569587f6974dd438dc02d0d1ac731797323a62726c535d54d1d133",
       "skill-claude-repo-delivery": "canonical_sha256:7208bf54864c6eed1e3a61a97d52b21f18debf741b511344a07d5b5433b4533d"
     },
+    "1049740": {
+      "agents-md-block": "canonical_sha256:e5b0edb2814f0ab81dab1b23b449e6b2fb7d7ffb737e3dcf58fa8b0a9bebe47c",
+      "bin-agent-engineering-mcp": "canonical_sha256:25c9e1c081f3a9d7c15d9a5cc80d6e716ad222ae6173d6310f48cb9bc8b27054",
+      "bin-codebase-context": "canonical_sha256:ac279fb53d43666d0058ce143fcc5f99fd78064b6eb700a141ed12c3ff2bebad",
+      "bin-memory-recall": "canonical_sha256:d9e718a6b28346202782e1e2b6ed079c26f5ae7b63053bdf64684374ffa7142a",
+      "bin-route-eval": "canonical_sha256:8bd2441a413a10fb33317cdb5a88de4bcb4e792150e54442213a619042f4c85e",
+      "bin-validation-run": "canonical_sha256:0e444d440bc538502948d0c4379b0e9b8a68a07ea52b7681a5b1a0303c613a0f",
+      "claude-md-block": "canonical_sha256:a8fe1fb1a589972a82a86189f87c0332d7af51996e4bdc697f35b9ed00bd8113",
+      "lib-aek-adapters-memory-py": "canonical_sha256:be0c8acd49a832f5e774478747128f33b36c85c8a5658026d5de8c76323dbaeb",
+      "lib-aek-application-memory_recall-py": "canonical_sha256:3e043610467a3c75893515387fa7b7f935a6bad2a83c228d9cefe53cfb1ba707",
+      "skill-agents-codebase-memory": "canonical_sha256:efefe145fb4edb8f5ed141dad8f291c6ca991f440f9f2d94376a260838ab1526",
+      "skill-agents-delivery-gate-reference-review-evidence": "canonical_sha256:3b89d7f1f110cfe02be85f439cf02148b769f8603ed24069f097f38f4aadd3bb",
+      "skill-agents-design-pipeline": "canonical_sha256:ca6f55df59d824ce117ba92992519e8903fb810261f121f124f89dc1ab69b4de",
+      "skill-agents-design-pipeline-reference-ui-reference-workflow": "canonical_sha256:2b9c9681753ef37f41bf93b50804996f501edeff2ad767c1b6854151aedbe9ba",
+      "skill-agents-design-pipeline-ui-reference-helper": "canonical_sha256:edebc4c085240e58ac95dfdf017e3b8add14993f88091b4322de5c547f6d49ce",
+      "skill-agents-repo-delivery": "canonical_sha256:78bdd2fc01b41112d6e903328c123f78db9378f97af07d231c6c1dca5c99c358",
+      "skill-agents-repo-delivery-reference-standard": "canonical_sha256:4a2bd0bd9adc4dc72b96b09ce511e4230ed5827839ae6edabb06d4ef78a99377",
+      "skill-claude-codebase-memory": "canonical_sha256:efefe145fb4edb8f5ed141dad8f291c6ca991f440f9f2d94376a260838ab1526",
+      "skill-claude-delivery-gate-reference-review-evidence": "canonical_sha256:3b89d7f1f110cfe02be85f439cf02148b769f8603ed24069f097f38f4aadd3bb",
+      "skill-claude-design-pipeline": "canonical_sha256:ca6f55df59d824ce117ba92992519e8903fb810261f121f124f89dc1ab69b4de",
+      "skill-claude-design-pipeline-reference-ui-reference-workflow": "canonical_sha256:2b9c9681753ef37f41bf93b50804996f501edeff2ad767c1b6854151aedbe9ba",
+      "skill-claude-design-pipeline-ui-reference-helper": "canonical_sha256:edebc4c085240e58ac95dfdf017e3b8add14993f88091b4322de5c547f6d49ce",
+      "skill-claude-repo-delivery": "canonical_sha256:78bdd2fc01b41112d6e903328c123f78db9378f97af07d231c6c1dca5c99c358",
+      "skill-claude-repo-delivery-reference-standard": "canonical_sha256:4a2bd0bd9adc4dc72b96b09ce511e4230ed5827839ae6edabb06d4ef78a99377"
+    },
+    "1049740:legacy-section": {
+      "agents-md-block": "canonical_sha256:a4e9fde558167b813adaddf1dec39404f4f8cdb66987d07c0c3bbf1f56874e54",
+      "claude-md-block": "canonical_sha256:f3984d5ee53b807e4e5ca76161b0e0ca631b6fcac751611efd57506c4a6ca9d6"
+    },
     "16bbee7": {
       "skill-agents-delivery-gate": "canonical_sha256:9ede680125536a9ca8e4b3ca3cfd1e26e83fdc7f84531e467d10c0f751804e63",
       "skill-agents-repo-delivery": "canonical_sha256:0a003d08bd5c001c7a48f603a58c05e4d1706ddec1bc3ebf0a4a6006417fdd6e",

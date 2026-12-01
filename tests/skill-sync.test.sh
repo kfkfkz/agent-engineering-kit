@@ -468,6 +468,11 @@ for section in "$SRC/templates/agents-md-section.md" "$SRC/templates/claude-md-s
 done
 
 # 两端自然语言与技能入口均保留实施前的用户确认。
+grep -q -- '--plan-file' "$P/.claude/skills/repo-delivery/SKILL.md" \
+    && grep -q '有当前范围裁决、适用冻结和评审凭证才汇报' "$P/.agents/skills/design-pipeline/SKILL.md" \
+    && grep -q '可再次查看、接口只返回一次' "$P/.agents/skills/design-pipeline/references/reviewer-issues.md" \
+    && ok "计划交接复核范围与跨文档承诺" \
+    || bad "计划交接检查缺失"
 for guide in "$P/AGENTS.md" "$P/CLAUDE.md"; do
     grep -q '扩充现有前端或绘制原型草稿' "$guide" \
         && ok "$(basename "$guide") 在原型草稿阶段引导 UI 取证" \

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -296,6 +297,69 @@ def _scoped_untracked_diff(repo: Path, path: str) -> str:
             + "".join(f"+{line}\n" for line in lines))
 
 
+def planned_task_paths(plan: Path) -> list[str]:
+    with plan.open("rb") as source:
+        raw = source.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        raise RouteError("任务清单超过 1 MiB")
+    text = raw.decode("utf-8-sig").replace("\r\n", "\n")
+    text = re.sub(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[ \t]*$|\Z)", "", text)
+    blocks = re.split(r"(?m)^ {0,3}#{1,6}[ \t]+", text)
+    paths = set()
+    tasks = set()
+    for block in blocks[1:]:
+        heading, _, body = block.partition("\n")
+        task = re.match(r"^(T[1-9]\d*)\s*[:：]", heading)
+        if task is None:
+            continue
+        ident = task[1]
+        if ident in tasks:
+            raise RouteError(f"任务清单含重复任务 {ident}")
+        tasks.add(ident)
+        scopes = list(re.finditer(
+            r"(?m)^( {0,3})[-*][ \t]+(?:\*\*)?预计修改范围(?:\*\*)?[ \t]*[:：](?:\*\*)?", body))
+        if len(scopes) != 1:
+            raise RouteError(f"任务 {ident} 需要一个预计修改范围")
+        field = scopes[0]
+        scope = re.split(r"(?m)^ {0,%d}[-*][ \t]+" % len(field[1]),
+                         body[field.end():], maxsplit=1)[0].strip()
+        scope = re.sub(r"(?m)(?<=`)[ \t]*[（(][^）)\r\n`]*[）)][ \t]*$", "", scope)
+        entries = re.findall(r"`([^`\r\n]+)`", scope)
+        leftover = re.sub(r"`[^`\r\n]+`", "", scope)
+        if not entries or leftover.strip(" \t\r\n,，、-*/"):
+            raise RouteError(f"任务 {ident} 的预计修改范围须列出反引号内的相对路径或 glob")
+        for path in entries:
+            if (not path or path != path.strip() or path.startswith("/") or "\\" in path or ":" in path
+                    or any(ord(char) < 32 for char in path)
+                    or any(part in ("", ".", "..") for part in path.split("/"))):
+                raise RouteError(f"任务 {ident} 的预计修改范围含不安全路径")
+        paths.update(entries)
+    if not tasks:
+        raise RouteError("任务清单没有 T-ID 任务")
+    return sorted(paths)
+
+
+def evaluate_plan(repo: Path, card: dict[str, Any], plan: Path) -> dict[str, Any]:
+    planned = planned_task_paths(plan)
+    approved = card["footprint"]["planned_paths"]
+    prefixes = [pattern[:-2] for pattern in approved if pattern.endswith("/**")
+                and not any(mark in pattern[:-2] for mark in "*?[]")]
+    # A proposed glob must be covered as a whole. Matching the text of a
+    # glob as though it were a concrete file can grant a broader subtree.
+    drift = [path for path in planned if path not in approved and not any(
+        path.startswith(prefix) for prefix in prefixes)
+        and (any(mark in path for mark in "*?[]") or unplanned_paths([path], approved))]
+    result = evaluate(card, _governance(repo, None))
+    result["plan_scope"] = {"planned_paths": planned, "status": "REVIEW_REQUIRED" if drift else "MATCH"}
+    if drift:
+        code = "SCOPE_DRIFT"
+        result["route_verdict"]["reason_codes"].append(code)
+        result["reasons"].append({"code": code, "message": "计划含未获路线覆盖的路径: " + ", ".join(drift),
+                                  "minimum": result["minimum_route"]})
+        result.update(ok=False, drift_detected=True, unplanned_files=drift)
+    return result
+
+
 def evaluate_scope(repo: Path, card: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
     proposed = args.propose or []
     for path in proposed:
@@ -416,6 +480,7 @@ def main() -> int:
     final_group.add_argument("--git-ref", help="从 Git ref 到当前工作区生成最终 diff（含 untracked）")
     final_group.add_argument("--start-scope", metavar="FILE", help="首次写入前保存当前任务范围与 Git 基线")
     final_group.add_argument("--scope", metavar="FILE", help="核对已确认范围与实际工作区")
+    final_group.add_argument("--plan-file", metavar="FILE", help="计划交接时核对任务清单的预计修改范围")
     final_group.add_argument("--make-card", metavar="NEW_FILE", help="单仓库单会话任务生成卡片并裁决路线")
     card_input = parser.add_argument_group("生成卡片")
     card_input.add_argument("--kind", choices=WORK_KINDS, help="本轮工作类型")
@@ -445,6 +510,8 @@ def main() -> int:
         parser.error("拟改路径和扩围须提供 --scope，新建或变更范围须提供 --confirmation")
 
     if args.init:
+        if args.plan_file:
+            parser.error("--plan-file 需要已有 --card")
         print(json.dumps(_template(), ensure_ascii=False, indent=2))
         return 0
     if not (args.card or args.make_card):
@@ -462,6 +529,8 @@ def main() -> int:
             card = load_card(Path(args.card))
             if args.start_scope or args.scope:
                 result = evaluate_scope(repo, card, args)
+            elif args.plan_file:
+                result = evaluate_plan(repo, card, Path(args.plan_file))
             else:
                 generated_diff = git_final_diff(repo, args.git_ref) if args.git_ref else None
                 governance = _governance(repo, diff_path, generated_diff)
