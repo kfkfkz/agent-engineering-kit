@@ -1070,6 +1070,17 @@
       "skill-claude-design-pipeline": "canonical_sha256:228aa8141950bc7a892151cb000fd6174867cb4038844e126641a68130df11b2",
       "skill-claude-design-pipeline-ui-reference-helper": "canonical_sha256:95a1dae04d31172e72bae5c02197e65d16f7f8777414edac3ef4545053a81dd2"
     },
+    "b0bb083": {
+      "bin-route-eval": "canonical_sha256:b9b559f0d5355847048c07ea0a4b8e855cd5a288fc1a030213e0e0b7ab0cb920",
+      "skill-agents-design-pipeline": "canonical_sha256:6fe096cd178d5ac7a691ab098432e6c7a126c5ebf4599b8fc6769de6fde0b7d0",
+      "skill-agents-design-pipeline-reference-review-workflow": "canonical_sha256:b9fed0501a0c84805fa9bb92e1fdb5e57be58189ecbb3463e9b656978cf89f51",
+      "skill-agents-design-pipeline-reference-reviewer-issues": "canonical_sha256:54896bbbca1e6093d02dfccbaafa9692e7fd645d83454c50422739d9c3026eb1",
+      "skill-agents-repo-delivery": "canonical_sha256:24849da70d0def84fcabac0ef300c63fb99b52c76b1d62383ad13dd04821b86c",
+      "skill-claude-design-pipeline": "canonical_sha256:6fe096cd178d5ac7a691ab098432e6c7a126c5ebf4599b8fc6769de6fde0b7d0",
+      "skill-claude-design-pipeline-reference-review-workflow": "canonical_sha256:b9fed0501a0c84805fa9bb92e1fdb5e57be58189ecbb3463e9b656978cf89f51",
+      "skill-claude-design-pipeline-reference-reviewer-issues": "canonical_sha256:54896bbbca1e6093d02dfccbaafa9692e7fd645d83454c50422739d9c3026eb1",
+      "skill-claude-repo-delivery": "canonical_sha256:24849da70d0def84fcabac0ef300c63fb99b52c76b1d62383ad13dd04821b86c"
+    },
     "b20de0b": {
       "bin-agent-engineering-mcp": "canonical_sha256:7724192a2e269acd24eca8da8ec0a19ec1e2b9cb4f89af46a57ef1efb17412c5",
       "bin-doc-gate": "canonical_sha256:8f6111749680fb91722bb5950b41b30474674c57826aa3ba4d1b2e07f7bf71a9",

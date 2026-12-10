@@ -480,11 +480,18 @@ for guide in "$P/AGENTS.md" "$P/CLAUDE.md"; do
     grep -q '默认等用户确认方案再改代码' "$guide" \
         && ok "$(basename "$guide") 保留缺陷修复确认" \
         || bad "$(basename "$guide") 缺少缺陷修复确认"
+    grep -Fq "首次结构检索前分别加载 \`systematic-debugging\` 或 \`delivery-gate\`" "$guide" \
+        && ok "$(basename "$guide") 在自然语言排障和评审时先加载取证入口" \
+        || bad "$(basename "$guide") 可能在加载排障或评审前先搜源码"
     grep -q '自然语言提出非平凡变更时也走' "$guide" \
         && grep -q '写入前先核实实际目标、现状、必须保持的行为和验收' "$guide" \
         && ok "$(basename "$guide") 自然语言任务保留写入前核实" \
         || bad "$(basename "$guide") 自然语言任务缺少写入前核实"
 done
+grep -Fq "MCP 未显示时先用 \`ToolSearch\`" "$P/CLAUDE.md" \
+    && grep -q '仍不可用时说明原因，有界读源码' "$P/CLAUDE.md" \
+    && ok "CLAUDE.md 在结构检索降级前先发现图谱工具" \
+    || bad "Claude Code 缺少图谱工具发现或有界回退规则"
 grep -q 'existing_images' "$P/.claude/skills/design-pipeline/references/ui-reference-workflow.md" \
     && grep -q '只重渲染受影响的状态' "$P/.agents/skills/design-pipeline/references/ui-reference-workflow.md" \
     && ok "两端 UI 设计复用现有截图并限制局部渲染" \
@@ -507,15 +514,27 @@ import sys
 project = Path(sys.argv[1])
 expectations = {
     "repo-delivery/SKILL.md": ("新增核查须对应原问题", "用户明确要求泛化查询后再查"),
-    "systematic-debugging/SKILL.md": ("根因已证实且直接影响明确时进入方案交付",),
+    "codebase-memory/SKILL.md": ("先用 `ToolSearch` 查找 codebase-memory 的 `search_graph`",),
+    "systematic-debugging/SKILL.md": ("根因已证实且直接影响明确时进入方案交付",
+                                     "触发条件、实际入口和当前源码位置", "只作待核实线索"),
+    "tdd/SKILL.md": ("目标行为断言在修复前因预期原因失败", "修复前已绿时",
+                    "关键用例验证什么、未覆盖什么"),
+    "reuse-research/SKILL.md": ("已有能力经核实满足约束时", "结束候选搜索，继续适用的依赖采用核验",
+                               "已查 / 不可用 / 按范围跳过", "可能改变选型的证据时保持未决"),
     "delivery-gate/SKILL.md": ("围绕本轮 diff、原问题、已确认验收和直接影响",
-                               "HIGH、CRITICAL 和交付阻断发现须检查反证"),
-    "delivery-gate/references/review-evidence.md": ("筛出符合上述范围的候选",),
+                               "HIGH、CRITICAL 和交付阻断发现须检查反证", "禁止静默换模型"),
+    "delivery-gate/references/review-evidence.md": ("筛出符合上述范围的候选", "同根因先合并再复核",
+                                                  "已确认缺陷须有当前源码位置", "列为待核实线索",
+                                                  "强制检查缺证时维持待验证"),
     "design-pipeline/SKILL.md": ("须对应已确认需求及其直接影响",),
-    "design-pipeline/references/review-workflow.md": ("全文送审仍按这次已确认的任务范围",),
+    "design-pipeline/references/review-workflow.md": ("全文送审仍按这次已确认的任务范围",
+                                                    "禁止静默换模型"),
     "design-pipeline/references/reviewer-issues.md": ("本轮待复核的已有问题",
                                                    "用户明确要求泛化查询后再纳入"),
     "security-review/SKILL.md": ("用户明确要求时才查询同类入口",),
+    "security-review/references/source-review.md": ("当前宿主、工作区与实际加载入口",
+                                                    "按实际注册项核对被调用的脚本或命令",
+                                                    "文档或示例位置不降低其风险"),
 }
 for client in (".claude", ".agents"):
     for relative, markers in expectations.items():

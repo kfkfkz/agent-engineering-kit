@@ -15,7 +15,7 @@
 2. 筛出符合上述范围的候选，再把这些候选与本轮最终 diff 的代码路径并入 codebase freshness barrier。相似实现保留为线索，用户明确要求泛化查询后才纳入。屏障未证明当前
    identity/generation/coverage 时，先完成 status/coverage 核验或每个 dirty epoch 至多一次刷新，
    不得用 grep 绕开。
-3. 缺少当前结构证据时，新鲜图谱下第一次结构检索必须用 `search_graph`；按问题用 `trace_path`/`detect_changes` 核验
+3. 缺少当前结构证据时，按 `codebase-memory` 先发现工具并绑定当前工作树。新鲜图谱下第一次结构检索必须用 `search_graph`；按问题用 `trace_path`/`detect_changes` 核验
    调用链与影响，再用 `get_code_snippet` 和当前源码验证关键实现。候选确定后，对待核验证据路径统一
    调用 `check_index_coverage`。复用的覆盖结果须属于同一代码身份和图谱代次。源码阅读用于核实图谱发现，不以文本搜索替代调用/依赖/影响分析。
 4. `rg/grep` 只可作为末尾有界补证：字面量、错误文案、配置、非代码文件，或 coverage 明示的
@@ -24,11 +24,16 @@
 
 回执记录适用的 Memory selected path/reason、codebase generation、coverage 路径并集、图工具与文本回退原因，也可引用已有的有效记录。缺失必需证据时给出一条有界的下一步。
 
+## 缺陷裁决与精简输出
+
+- 已确认缺陷须有当前源码位置、触发条件、实际入口和可复核的行为影响。复现、现有测试或已查实的源码路径可以作为证据。只有文本命中、图节点或相似代码时列为待核实线索，指出缺哪项；强制检查缺证时维持待验证。
+- 同根因先合并再复核，保留各入口及必要的不同触发条件。每项优先用一条写清位置、触发与影响、证据引用及最小修复；安全、复杂因果或交付阻断需要时展开。披露未覆盖范围，完整性结论须由相应范围的证据支持。
+
 ## 来源
 
 多维审查、证据门槛、skeptic 复核与分阶段验证闭环思路参考并改编自
-[Everything Claude Code 的 orch-review workflow 与 verification-loop](https://github.com/affaan-m/ECC)，
-Copyright 2026 Affaan Mustafa，MIT License。按风险启用审查维度的思路参考
+[Everything Claude Code 的 orch-review workflow](https://github.com/affaan-m/ECC/blob/main/workflows/README.md) 与 [verification-loop](https://github.com/affaan-m/ECC/blob/main/skills/verification-loop/SKILL.md)，
+Copyright 2026 Affaan Mustafa，MIT License。紧凑评审输出参考 [Caveman Review](https://github.com/JuliusBrussee/caveman/blob/main/skills/caveman-review/SKILL.md)。按风险启用审查维度的思路参考
 [PR-Agent 的可配置 review sections](https://github.com/The-PR-Agent/pr-agent/blob/main/docs/docs/tools/review.md)，
 MIT License；SQL 迁移静态规则思路参考
 [Squawk](https://github.com/sbdchd/squawk)，MIT OR Apache-2.0；执行计划证据口径参考

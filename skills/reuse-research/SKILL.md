@@ -14,8 +14,10 @@ description: "在引入依赖、外部集成或关键选型前，比较采用、
 ## 流程
 
 1. 先查仓库、依赖、记忆与权威设计；第一次结构检索必须调用 `codebase-memory`（freshness/coverage），
-   禁止先 grep 代码；文本仅补字面量、配置、非代码或 coverage 缺口。
-2. 有空缺再查官方文档、包仓库、MCP/插件及 GitHub；技术依据用一手来源，记录版本与日期。
+   禁止先 grep 代码；文本仅补字面量、配置、非代码或 coverage 缺口。已有能力经核实满足约束时，
+   引用证据并结束候选搜索，继续适用的依赖采用核验。
+2. 只为当前缺口选择相关渠道，例如官方文档、包仓库、MCP/插件或 GitHub。先确认渠道可用，使用一手来源，
+   记录版本与日期。当额外渠道无法改变决策时结束搜索。
 3. 比较能力、集成/退出成本、维护、许可、安全与团队负担。
 4. 明确选择一种结论：
    - `采用`：现成能力满足需求；
@@ -36,7 +38,7 @@ PENDING 提交设计评审；真实解析与产物复验按依赖参考在适用
 
 ```text
 需求与约束：
-已查渠道与证据：
+相关渠道与证据（已查 / 不可用 / 按范围跳过，后两种说明原因）：
 候选比较：
 决策：采用 / 扩展 / 组合 / 自建
 未选原因：
@@ -47,8 +49,8 @@ PENDING 提交设计评审；真实解析与产物复验按依赖参考在适用
 需要人工确认的事项：
 ```
 
-未搜到不等于不存在；披露检索限制，遵守宪章与审批门槛。
+按实际查过的渠道描述结果。缺少可能改变选型的证据时保持未决，遵守宪章与审批门槛。
 
 ## 来源
 
-本流程的 search-first 与 adopt/extend/build 思路参考并改编自 [Everything Claude Code](https://github.com/affaan-m/ECC)，Copyright 2026 Affaan Mustafa，MIT License。
+本流程的渠道可用性检查与 adopt/extend/build 思路参考并改编自 [Everything Claude Code 的 Search First](https://github.com/affaan-m/ECC/blob/main/skills/search-first/SKILL.md)，Copyright 2026 Affaan Mustafa，MIT License。
