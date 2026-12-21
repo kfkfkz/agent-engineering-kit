@@ -70,6 +70,10 @@ POSIX 默认使用受管技能链接；Windows 默认复制，不要求符号链
 
 安装后重新打开目标项目的 Agent 会话，让 Skills 和 MCP 配置生效。安装检查只能证明配置状态；首次使用时，Agent 还会核对工具是否可见、仓库是否已索引以及图谱是否覆盖当前代码。
 
+Claude Code 默认通过项目级 `UserPromptSubmit` 和 `PreToolUse` Hook 提醒排查进度。首次大范围搜索代码符号时，若未尝试图谱，会拦一次并提示用 `ToolSearch(query="search_graph")` 发现实际工具名。图谱缺失时可定向读源码。连续取证约 8、16 次或约 3 分钟无反馈时，在下一次取证前提醒。达到 24 次后仅对明确的大范围符号搜索再拦一次。计数是启发式判断，不能证明根因或代替人工审核。
+
+Hook 需要 `python3`，只在本机处理工具事件和最多 64 KiB 的新增会话记录。`~/.cache/aek/research/` 按会话保存当前轮计数、时间和摘要，不保存命令、正文或工具输出。可在启动 Claude Code 前设置 `AEK_RESEARCH_GUARD=off` 停用。Codex 继续使用原有指引。
+
 ### 3. 开始一个任务
 
 Claude Code：

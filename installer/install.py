@@ -41,7 +41,6 @@ from .preflight import PreflightResult, run_preflight
 from .registry import (
     _SPEC_ORDER,
     FRAGMENT_ABSENT,
-    HOOK_MATCHER,
     KIT_DIR,
     STATE_REGISTRY,
     CodexLinkSpec,
@@ -94,14 +93,14 @@ def merge_fragment(container: dict, fragment: Any, locator: str) -> dict:
 
 
 def merge_hook(container: dict, hook: dict, spec: ResourceSpec) -> dict:
-    """合并式写入 SessionStart 钩子：command 精确匹配的既有条目原地更新；
+    """按事件合并钩子：command 精确匹配的既有条目原地更新；
     否则并入 matcher 相同的 entry，或追加新 entry。"""
     hooks = container.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError(f"hooks 不是对象: {spec.destination_path}")
-    ss = hooks.setdefault("SessionStart", [])
+    ss = hooks.setdefault(spec.hook_event, [])
     if not isinstance(ss, list):
-        raise ValueError(f"hooks.SessionStart 不是数组: {spec.destination_path}")
+        raise ValueError(f"{spec.locator} 不是数组: {spec.destination_path}")
     for entry in ss:
         if not isinstance(entry, dict) or not isinstance(entry.get("hooks"), list):
             continue
@@ -111,12 +110,15 @@ def merge_hook(container: dict, hook: dict, spec: ResourceSpec) -> dict:
                 h.update(hook)
                 return container
     for entry in ss:
-        if isinstance(entry, dict) and entry.get("matcher") == HOOK_MATCHER:
+        if isinstance(entry, dict) and entry.get("matcher") == spec.hook_matcher:
             entry_hooks = entry.get("hooks")
             if isinstance(entry_hooks, list):
                 entry_hooks.append(hook)
                 return container
-    ss.append({"matcher": HOOK_MATCHER, "hooks": [hook]})
+    entry = {"hooks": [hook]}
+    if spec.hook_matcher is not None:
+        entry["matcher"] = spec.hook_matcher
+    ss.append(entry)
     return container
 
 
@@ -325,7 +327,7 @@ def validate_staged(target: Path, plans: list[GroupPlan], tx_id: str) -> list[st
             except (SyntaxError, UnicodeDecodeError) as e:
                 errors.append(f"{gp.step.spec_id}: Python 编译失败: {e}")
         # JSON 格式检查（容器为 JSON 的分组）
-        if gp.step.spec_id in ("mcp-claude", "session-hook"):
+        if gp.specs and gp.specs[0].resource_type in ("json_fragment", "hook"):
             try:
                 json.loads(gp.content.decode("utf-8"))
             except (json.JSONDecodeError, UnicodeDecodeError) as e:

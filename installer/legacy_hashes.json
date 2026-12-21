@@ -1416,6 +1416,24 @@
       "skill-claude-memory-capture": "canonical_sha256:327761571b1db4249bae858ac5640fc654151394798e30e8704d36e9b5df7739",
       "skill-claude-memory-check": "canonical_sha256:aefc7b4ea607c852233da30341f21689b52663113066545c44d2d36f7d2c0b19"
     },
+    "fc03268": {
+      "agents-md-block": "canonical_sha256:f93fa10098a1c80a385f2ba8d3e3416c66e2b19df6289b095a539edaaafc98b5",
+      "claude-md-block": "canonical_sha256:50dd65a7889deccc0a70837dd6979658c9119024747b62958378432c59a9ce6b",
+      "skill-agents-codebase-memory": "canonical_sha256:01eafc4a1e68420a8501bd7c3a3f61c18debb084a4530d684d01506d1fd7aaea",
+      "skill-agents-delivery-gate": "canonical_sha256:c8631ab3d8e8e961b22dcf4f5e90374915d30b1d55634cf2d8c949a7fc3bd33c",
+      "skill-agents-repo-delivery": "canonical_sha256:1cedb9fdc9c4c3bcee419faa5ea2bd7a7c4d2515ac7ba8b12e095c5c359654ee",
+      "skill-agents-systematic-debugging": "canonical_sha256:8e047cc9d6153b37dbfbaba4e4c7084d6e7c158aa8857a1efd2e2d5d5d6ad23c",
+      "skill-agents-task-handoff": "canonical_sha256:0086ce451ce6ffb041cb2f51cfb84d382093415375f18a398418bda4a3a18b33",
+      "skill-claude-codebase-memory": "canonical_sha256:01eafc4a1e68420a8501bd7c3a3f61c18debb084a4530d684d01506d1fd7aaea",
+      "skill-claude-delivery-gate": "canonical_sha256:c8631ab3d8e8e961b22dcf4f5e90374915d30b1d55634cf2d8c949a7fc3bd33c",
+      "skill-claude-repo-delivery": "canonical_sha256:1cedb9fdc9c4c3bcee419faa5ea2bd7a7c4d2515ac7ba8b12e095c5c359654ee",
+      "skill-claude-systematic-debugging": "canonical_sha256:8e047cc9d6153b37dbfbaba4e4c7084d6e7c158aa8857a1efd2e2d5d5d6ad23c",
+      "skill-claude-task-handoff": "canonical_sha256:0086ce451ce6ffb041cb2f51cfb84d382093415375f18a398418bda4a3a18b33"
+    },
+    "fc03268:legacy-section": {
+      "agents-md-block": "canonical_sha256:c30e932c84c77becd7a529200432d60c76c183218234782b8995cabeb676abee",
+      "claude-md-block": "canonical_sha256:d5f94c755ee096b3066b697b556096023403ceb0a0943b6956ba9a7d29b20dfb"
+    },
     "feca74c": {
       "bin-doc-gate": "canonical_sha256:747428a6349df17c1599d58d021be83f2bf81ae81777fbdaec6bb2d1721cee5c",
       "req-tpl-tasks": "canonical_sha256:0e8ca58aed203ef78c6add6c3ddd955925c4741082fc22aa443227b51cc259d2",

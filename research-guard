@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Bounded Claude Code research checkpoints. No subprocesses, model or network."""
+import hashlib
+import json
+import os
+import re
+import shlex
+import stat
+import sys
+import time
+
+LIMIT = 65536
+GRAPH = '先绑定目标工作树图谱。工具未显示用 ToolSearch(query="search_graph")，按返回全名调用。图谱不可用或不覆盖时说明原因，改用定向源码查询。'
+FOCUS = "先简报已知、缺口和下一步。已有结论就交付；方案已确认时只补会改变实施的证据，停止同类扩查。"
+
+
+def digest(value):
+    return hashlib.sha256(str(value).encode()).hexdigest()[:24]
+
+
+def reply(event, message, deny=False):
+    output = {"hookEventName": event}
+    if deny:
+        output.update(permissionDecision="deny", permissionDecisionReason="[aek] " + message)
+    else:
+        output["additionalContext"] = "[aek] " + message
+    return {"hookSpecificOutput": output}
+
+
+def scope(path):
+    """Resolve a directory, explicit file or leading cd without executing shell input."""
+    root = os.path.realpath(path)
+    while root != os.path.dirname(root):
+        git = os.path.join(root, ".git")
+        if os.path.exists(git):
+            if os.path.isfile(git):
+                with open(git, "rb") as f:
+                    git = os.path.join(root, os.fsdecode(f.readline(4096)).strip().removeprefix("gitdir: "))
+            head = os.path.join(git, "HEAD")
+            if os.path.isfile(head):
+                with open(head, "rb") as f:
+                    return digest((root, f.read(512)))
+            return digest(root)
+        root = os.path.dirname(root)
+    return digest(os.environ.get("CLAUDE_PROJECT_DIR", path))
+
+
+def classify(name, args, cwd):
+    """Only simple, recursive symbol lookups can be denied. Never parse a pipeline as safe to interrupt."""
+    path = os.path.join(cwd, args.get("file_path") or args.get("path") or ".")
+    if name in ("Edit", "Write", "MultiEdit"):
+        return "edit", path
+    if name.startswith("mcp__codebase"):
+        op = name.rsplit("__", 1)[-1]
+        return ("graph" if op in ("search_graph", "get_code_snippet", "trace_path",
+                                  "query_graph", "get_architecture") else "lookup"), cwd
+    if name == "Read":
+        return "read", path
+    if name == "Glob":
+        return "lookup", path
+    if name == "Grep":
+        pattern = args.get("pattern", "")
+        filters = str(args.get("type", "")) + str(args.get("glob", ""))
+        recursive = not os.path.isfile(path)
+    elif name == "Bash":
+        cmd = args.get("command", "").strip()
+        cd = re.match(r"""^cd\s+("[^"$`]+"|'[^']+'|[\w./-]+)\s*(?:&&|;)\s*""", cmd)
+        if cd:
+            cwd = os.path.join(cwd, cd[1].strip("'\""))
+            cmd = cmd[cd.end():]
+        cmd = cmd.replace("2>/dev/null", "")
+        if re.search(r"(?:^|[;&|]\s*)(?:\./)?(?:mvnw?|gradlew?|make|npm|pnpm|pytest|docker|kubectl|ssh|deploy)\b", cmd):
+            return "wait", cwd
+        if re.search(r"[;&\n`$<>]", cmd):
+            # Compound shell commands can contribute to a reminder, never a denial.
+            if re.match(r"(?:rg|grep|find|sed|cat|head|tail|awk|ls)\s", cmd):
+                return "compound", cwd
+            return "other", cwd
+        # A display-only tail is common in large-repository searches.
+        cmd = re.sub(r"\|\s*(head|tail)(?:\s+-(?:n\s*)?\d+)?\s*$", "", cmd)
+        words = shlex.split(cmd)
+        if not words or words[0] not in ("rg", "grep", "find", "sed", "cat", "head", "tail", "awk"):
+            return "other", cwd
+        if words[0] not in ("rg", "grep"):
+            return "lookup", cwd
+        if "|" in cmd:
+            return ("pipeline" if re.search(r"\b(?:rg|grep\s+-\w*[rR])", cmd) else "lookup"), cwd
+        opts = [s for s in words[1:] if s.startswith("-")]
+        fields = [s for s in words[1:] if not s.startswith("-")]
+        if not fields:
+            return "lookup", cwd
+        pattern = fields[0]
+        path = os.path.join(cwd, fields[-1]) if len(fields) > 1 else cwd
+        filters = " ".join(opts)
+        recursive = words[0] == "rg" or any(re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*|--recursive", s) for s in opts)
+        recursive = recursive and os.path.isdir(path) and len(fields) <= 2
+    else:
+        return "other", cwd
+    symbol = re.fullmatch(r"(?:class |def |interface |function )?[A-Za-z_]\w{3,}", pattern)
+    code = re.search(r"[a-z][A-Z]|^[A-Z][a-z]+[A-Z]|^(class|def|interface|function) ", pattern)
+    literal = re.search(r"\b(logs?|json|ya?ml|toml|properties|xml|sql|txt|md|config)\b|--fixed-strings|-F", filters + " " + path, re.I)
+    if recursive and symbol and not literal:
+        return ("broad" if code else "uncertain"), path
+    return "lookup", path
+
+
+def observe(state, transcript, now, reset=False):
+    """Read only new JSONL records, capped even on very large or resumed sessions."""
+    if not transcript or not os.path.isfile(transcript) or not transcript.endswith(".jsonl"):
+        return
+    with open(transcript, "rb") as f:
+        end = f.seek(0, 2)
+        start = state.get("offset", end)
+        state["offset"] = end
+        if reset or start >= end:
+            return
+        f.seek(max(start, end - LIMIT))
+        lines = f.read(LIMIT).splitlines(keepends=True)
+    for line in lines:
+        if not line.endswith(b"\n"):
+            state["offset"] -= len(line)
+            break
+        if b'"assistant"' not in line and b'"tool_result"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if row.get("isSidechain"):
+            continue
+        if row.get("type") not in ("assistant", "user"):
+            continue
+        for item in row.get("message", {}).get("content", []):
+            if not isinstance(item, dict):
+                continue
+            if row.get("type") == "assistant" and item.get("type") == "text" and item.get("text", "").strip():
+                state.update(streak=0, since=now, timed=False, last_hint=-8)
+            if row.get("type") == "user" and item.get("type") == "tool_result":
+                call = digest(item.get("tool_use_id"))
+                if call == state.get("discovery"):
+                    content = str(item.get("content", ""))
+                    if item.get("is_error") or "No matching deferred tools found" in content or "Connection closed" in content:
+                        state["unavailable"] = True
+                key = state["pending"].pop(call, None)
+                if key and not item.get("is_error"):
+                    state["seen"] = (state["seen"] + [key])[-24:]
+
+
+def decide(event, state, now):
+    kind = event["hook_event_name"]
+    prompt = kind == "UserPromptSubmit"
+    if prompt or not state:
+        state.clear()
+        state.update(since=now, streak=0, calls=0, graphs=0, repeats=0, notices=0,
+                     blocks=0, seen=[], pending={}, guarded=False, paused=False, timed=False)
+    observe(state, event.get("transcript_path"), now, prompt)
+    cwd = event["cwd"]
+    if prompt:
+        state["tree"] = scope(cwd)
+        text = event.get("prompt", "")[:2048]
+        state["auto"] = bool(re.match(r"^(?:请)?(?:开启|使用|切换到)?自主模式", text.strip()))
+        if re.search(r"代码评审|评审代码|审查代码|code review|review.*代码", text, re.I):
+            return reply(kind, "用 delivery-gate 限定评审范围，先查目标工作树图谱，复用现有证据。")
+        if re.search(r"排查|定位|bug\b|异常|报错|故障|失败|根因", text, re.I):
+            return reply(kind, "先用 systematic-debugging，说明目标和首个核查点。结构检索先查目标工作树图谱，区分事实与假设。")
+        if re.search(r"开发功能|实现功能|新增功能|重构|迁移代码", text):
+            return reply(kind, "先用 repo-delivery 分流，核对目标工作树，复用有效证据。")
+        return
+
+    name, args = event["tool_name"], event["tool_input"]
+    if name == "ToolSearch":
+        query = args.get("query", "").strip()
+        if "search_graph" in query and not query.startswith("select:"):
+            state["discovery"] = digest(event.get("tool_use_id"))
+        elif "search_graph" in query and not state.get("discovery_hint"):
+            state["discovery_hint"] = True
+            return reply(kind, '精确名称未命中时用 ToolSearch(query="search_graph") 查一次实际注册名。')
+        return
+    if name.startswith("mcp__codebase"):
+        state["discovery"] = digest(event.get("tool_use_id"))
+    action, path = classify(name, args, cwd)
+    if name == "AskUserQuestion" or action == "wait":
+        # Exclude external waits without erasing earlier research.
+        state["waiting"] = True
+        if name == "AskUserQuestion":
+            state.update(streak=0, timed=False, last_hint=-8)
+        return
+    if state.pop("waiting", False):
+        state["since"] = now
+    if action == "other":
+        return
+    if action == "edit":
+        state.update(streak=0, since=now, timed=False, last_hint=-8, seen=[], pending={}, graph=False)
+        return
+    tree = scope(path)
+    if tree != state.get("tree"):
+        state.update(tree=tree, seen=[], pending={}, graph=False, hinted=False)
+    state["calls"] += 1
+    if action == "graph":
+        state["graphs"] += 1
+        state["graph"] = True  # an attempt, never evidence of success
+    if not state.get("graph") and not state.get("unavailable"):
+        if action == "broad" and not state["guarded"]:
+            state["guarded"] = True
+            state["blocks"] += 1
+            return reply(kind, GRAPH, deny=True)
+        if action in ("pipeline", "uncertain") and not state.get("hinted") and not state["guarded"]:
+            state["hinted"] = True
+            state["notices"] += 1
+            return reply(kind, GRAPH)
+
+    state["streak"] += 1
+    n = state["streak"]
+    signature = None
+    if action == "read" and os.path.isfile(path):
+        st = os.stat(path)
+        signature = (st.st_size, st.st_mtime_ns, st.st_ino)
+    query = {k: v for k, v in args.items() if k != "description"}
+    key = digest((tree, cwd, name, json.dumps(query, sort_keys=True), signature))
+    repeated = key in state["seen"]
+    if repeated:
+        state["repeats"] += 1
+    if event.get("tool_use_id") and action not in ("pipeline", "compound"):
+        pending = state["pending"]
+        if len(pending) >= 16:
+            pending.pop(next(iter(pending)))
+        pending[digest(event["tool_use_id"])] = key
+    if state.get("auto"):
+        return
+    if n >= 24 and not state["paused"] and action == "broad" and not state.get("unavailable"):
+        state["paused"] = True
+        state["blocks"] += 1
+        return reply(kind, "连续取证已达 24 次。" + FOCUS, deny=True)
+    message = None
+    checkpoint = n in (8, 16, 24) and n - state.get("last_hint", -8) >= 3
+    if checkpoint or (now - state["since"] >= 180 and not state["timed"]):
+        state["last_hint"] = n
+        state["timed"] = True
+        message = f"已连续取证 {n} 次。" + FOCUS
+        if n >= 16:
+            message += "继续前说明哪项验证会改变结论。"
+    elif repeated and not state.get("reuse_hint"):
+        state["reuse_hint"] = True
+        state["notices"] += 1
+        return reply(kind, "本轮相同查询已成功。复用有效结果；输入已变化时只补差异。")
+    if message:
+        state["notices"] += 1
+        return dict(reply(kind, message), systemMessage=f"[aek] 连续取证 {n} 次，已提醒汇报进展。")
+
+
+def main():
+    if os.environ.get("AEK_RESEARCH_GUARD") == "off":
+        return
+    event = json.loads(sys.stdin.buffer.read(256 * 1024))
+    if event.get("hook_event_name") not in ("UserPromptSubmit", "PreToolUse"):
+        return
+    cache = os.path.expanduser("~/.cache/aek/research")
+    os.makedirs(cache, mode=0o700, exist_ok=True)
+    identity = digest((os.environ.get("CLAUDE_PROJECT_DIR"), event["session_id"], event.get("agent_id")))
+    path = os.path.join(cache, identity + ".json")
+    if os.path.islink(path):
+        return
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), 0o600)
+    with os.fdopen(fd, "r+b") as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            state = json.loads(f.read(LIMIT) or b"{}")
+        except ValueError:
+            state = {}
+        result = decide(event, state, time.time())
+        f.seek(0)
+        f.write(json.dumps(state).encode())
+        f.truncate()
+    if result:
+        print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        # Advisory instrumentation must never interrupt work on missing/corrupt inputs.
+        pass

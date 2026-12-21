@@ -109,11 +109,11 @@ def remove_hook(container: dict, spec: ResourceSpec) -> dict:
     - 父 entry 只在"过滤后 hooks 为空 **且** 其余字段只有 kit 创建的 matcher"
       （即 kit 自建 entry 形态）时移除；带 description 等用户元数据的空 entry
       保留不删
-    - SessionStart / hooks 键只在结果为空列表时移除"""
+    - 事件 / hooks 键只在结果为空列表时移除"""
     hooks = container.get("hooks")
     if not isinstance(hooks, dict):
         return container
-    ss = hooks.get("SessionStart")
+    ss = hooks.get(spec.hook_event)
     if not isinstance(ss, list):
         return container
     kept = []
@@ -121,21 +121,23 @@ def remove_hook(container: dict, spec: ResourceSpec) -> dict:
         if not isinstance(entry, dict) or not isinstance(entry.get("hooks"), list):
             kept.append(entry)                     # 用户结构，原样保留
             continue
+        old_count = len(entry["hooks"])
         entry["hooks"] = [
             h for h in entry["hooks"]
             if not (isinstance(h, dict)
                     and h.get("command") == spec.expected_hook_command)]
-        if entry["hooks"]:
+        if entry["hooks"] or not old_count:
             kept.append(entry)
             continue
         # 过滤后为空：仅当剩余字段只有 matcher（kit 自建 entry 形态）才整体移除
-        if set(entry.keys()) == {"matcher", "hooks"}:
+        if entry == ({"hooks": []} if spec.hook_matcher is None else
+                     {"matcher": spec.hook_matcher, "hooks": []}):
             continue
         kept.append(entry)                          # 带用户元数据，保留空 entry
     if kept:
-        hooks["SessionStart"] = kept
+        hooks[spec.hook_event] = kept
     else:
-        del hooks["SessionStart"]
+        del hooks[spec.hook_event]
         if not hooks:
             del container["hooks"]
     return container

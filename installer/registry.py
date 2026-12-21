@@ -66,7 +66,7 @@ ResourceType = Literal[
     "seed_file",      # 仅首次创建，此后归用户所有——永不卸载、永不判 conflict
     "json_fragment",  # JSON 路径片段——只移除片段
     "managed_block",  # 带起止标记的文本区块——只移除片段
-    "hook",           # settings.json SessionStart 数组中的特定 hook 元素
+    "hook",           # settings.json 对应事件中的特定 hook 元素
     "codex_link",     # workspace 符号链接（target 之外；可补偿外部步骤）
 ]
 
@@ -90,6 +90,12 @@ class ResourceSpec:
     # doctor 不报状态——沿用旧 install.sh 对 CLAUDE.md/AGENTS.md/.gitignore 的
     # "只写入已存在的容器" 行为；True = 容器缺失时创建（.cbmignore/.codex 等）。
     create_container: bool = True
+    hook_matcher: str | None = None
+
+    @property
+    def hook_event(self) -> str:
+        assert self.resource_type == "hook" and self.locator
+        return self.locator.removeprefix("hooks.")
 
 
 # ── 托管区块标记（沿用旧 install.sh 的既有标记，保证存量可识别）──
@@ -126,7 +132,7 @@ KIT_TOOLS = [
     "domain-check", "session-reminder", "agent-engineering-mcp",
     "doc-gate", "governance-eval", "route-eval",
     "codebase-context",
-    "security-check", "validation-run",
+    "security-check", "validation-run", "research-guard",
 ]
 
 
@@ -169,7 +175,17 @@ def _root_specs() -> list[ResourceSpec]:
             destination_path=".claude/settings.json", resource_type="hook",
             locator="hooks.SessionStart", merge_policy="merge_if_absent",
             expected_mode=None, capability="session-hook",
-            expected_hook_command=HOOK_COMMAND),
+            expected_hook_command=HOOK_COMMAND, hook_matcher=HOOK_MATCHER),
+        *[ResourceSpec(
+            id="research-hook-" + event, source_path=None,
+            destination_path=".claude/settings.json", resource_type="hook",
+            locator="hooks." + event, merge_policy="merge_if_absent",
+            expected_mode=None, capability="research-guard", hook_matcher=matcher,
+            expected_hook_command='python3 -IS "$CLAUDE_PROJECT_DIR/.repo-memory-kit/bin/research-guard"')
+          for event, matcher in (
+              ("UserPromptSubmit", None),
+              ("PreToolUse", "^(Bash|Grep|Glob|Read|Edit|Write|MultiEdit|ToolSearch|AskUserQuestion|mcp__codebase[-_]memory.*)$"),
+          )],
     ]
 
 
@@ -943,7 +959,7 @@ def fragment_from_bytes(spec: ResourceSpec, data: bytes):
         except (json.JSONDecodeError, UnicodeDecodeError) as e:
             raise ContainerUnreadableError(Path(spec.destination_path), e)
         hooks = data_obj.get("hooks") if isinstance(data_obj, dict) else None
-        ss = hooks.get("SessionStart") if isinstance(hooks, dict) else None
+        ss = hooks.get(spec.hook_event) if isinstance(hooks, dict) else None
         if not isinstance(ss, list):
             return FRAGMENT_ABSENT        # 结构异常（非数组）按片段缺失处理，不崩溃
         for entry in ss:

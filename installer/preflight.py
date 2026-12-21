@@ -158,4 +158,10 @@ def run_preflight(target: Path, manifest: Manifest | None, *,
             # managed / adopted_legacy → 进入安装（adopted_legacy = 原地升级，§18）
             result.decisions.append(SpecDecision(spec, status, "install", ""))
 
+    # Never register a command pointing at a skipped (possibly user-owned) file.
+    if not any(s.id == "bin-research-guard" for s in result.install_set):
+        for decision in result.decisions:
+            if decision.spec.capability == "research-guard" and decision.action == "install":
+                decision.action = "skip"
+                decision.reason = "research-guard 脚本未受管，跳过注册"
     return result
