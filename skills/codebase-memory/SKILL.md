@@ -9,6 +9,8 @@ description: "用当前工作树的代码图谱定位符号、追调用链和分
 
 ## 前置检查
 
+跨工作树排查时按目标文件所在的实际代码目录选项目，即使启动目录或默认图谱指向主分支。目标不匹配时先改绑，无法绑定就说明缺口并定向读目标树源码。不得用另一分支的结果代替当前源码。
+
 1. 确认当前会话存在 `list_projects`、`search_graph`、`trace_path`、`get_code_snippet`、`check_index_coverage` 等 codebase-memory 工具。Claude Code 工具未显示时先用 `ToolSearch` 查找 codebase-memory 的 `search_graph`。发现仍失败或宿主无工具发现能力时，记录原因，按下文有界回退。
 2. Git 仓库用 `.repo-memory-kit/bin/codebase-context resolve <实际代码目录> --context-json -`。未知项目时直接使用 `list_projects(format="json")` 返回的 `projects`，保留每条 `root_path`；只有子索引时用实际代码子目录。项目已知时，传 `{"index_status": <index_status(format="json", verbose=true, diagnostics="none") 的对象>}` 一次核对工作树、索引根与 HEAD。返回 `PROJECT_STATUS_REQUIRED` 时补指定项目的状态或实际根；同根候选用实际状态与 coverage 决定。参数缺项先补齐，文本回退使用下方条件。无 aek 安装时直接核对同样的身份字段。
 3. `configured`、`visible`、`indexed`、`fresh` 分开记录。同阶段、同一工作树、代码身份和图谱代次复用已核验的结果及 coverage。新增候选只补本次缺口。写代码、Git/SVN 更新、切分支或合并后重验身份，即使没有源码 diff。当前批次最多一次显式刷新。

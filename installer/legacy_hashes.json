@@ -1086,6 +1086,30 @@
       "bin-doc-gate": "canonical_sha256:8f6111749680fb91722bb5950b41b30474674c57826aa3ba4d1b2e07f7bf71a9",
       "bin-governance-eval": "canonical_sha256:884ec900f10f5a03e2ce0dd28100900ff408d74246ffb947c1b7d92361cd6f07"
     },
+    "b405fb4": {
+      "agents-md-block": "canonical_sha256:7c501309e27b2b0c038e6edf50c8ce5518b2a11b460bdd70089cc277af62fe2c",
+      "claude-md-block": "canonical_sha256:fe1ed46ba8ab4ae2fd73525d05cff5b277b6c484bf4c0cf364359f6f4a81d380",
+      "skill-agents-codebase-memory": "canonical_sha256:3387efe112667cb72a6cd20f9e28f978d54d79619b49c06b564881162dc0e2de",
+      "skill-agents-delivery-gate": "canonical_sha256:afcd9d995030914816824ab33e502e0960fe40f9755a14ec5029b665b355e66c",
+      "skill-agents-delivery-gate-reference-review-evidence": "canonical_sha256:3cff417f715970287512c9a119d2bb79367d1072d2d7d1223dc37b9d9d5df0c4",
+      "skill-agents-design-pipeline-reference-review-workflow": "canonical_sha256:92a191bd6469a9648eaaed927e60b2d12702ac1f903e53cff6233090cdaf80ec",
+      "skill-agents-reuse-research": "canonical_sha256:5f052335426d87b10c42f9f5c88e15ec18bafd4683ca707233073ccf23b29e62",
+      "skill-agents-security-review-reference-security-source": "canonical_sha256:2df0e8fc1063ed10d0807b8a7826ac61ae81287f29fc3793a5b564d8059a9198",
+      "skill-agents-systematic-debugging": "canonical_sha256:3458eb0dbfc76470e15af5e8ea96e7866d696600901aa6f27959fec2fcea5d5b",
+      "skill-agents-tdd": "canonical_sha256:e8832624853bcd08ebd0af2e140eb974ae81e1eaf868eeffe47506d3ef5b24fa",
+      "skill-claude-codebase-memory": "canonical_sha256:3387efe112667cb72a6cd20f9e28f978d54d79619b49c06b564881162dc0e2de",
+      "skill-claude-delivery-gate": "canonical_sha256:afcd9d995030914816824ab33e502e0960fe40f9755a14ec5029b665b355e66c",
+      "skill-claude-delivery-gate-reference-review-evidence": "canonical_sha256:3cff417f715970287512c9a119d2bb79367d1072d2d7d1223dc37b9d9d5df0c4",
+      "skill-claude-design-pipeline-reference-review-workflow": "canonical_sha256:92a191bd6469a9648eaaed927e60b2d12702ac1f903e53cff6233090cdaf80ec",
+      "skill-claude-reuse-research": "canonical_sha256:5f052335426d87b10c42f9f5c88e15ec18bafd4683ca707233073ccf23b29e62",
+      "skill-claude-security-review-reference-security-source": "canonical_sha256:2df0e8fc1063ed10d0807b8a7826ac61ae81287f29fc3793a5b564d8059a9198",
+      "skill-claude-systematic-debugging": "canonical_sha256:3458eb0dbfc76470e15af5e8ea96e7866d696600901aa6f27959fec2fcea5d5b",
+      "skill-claude-tdd": "canonical_sha256:e8832624853bcd08ebd0af2e140eb974ae81e1eaf868eeffe47506d3ef5b24fa"
+    },
+    "b405fb4:legacy-section": {
+      "agents-md-block": "canonical_sha256:f1a8140774d9f17aeb0998d4e5f6e1cef04420f5e6ea160c25dacb4de3c1a9d6",
+      "claude-md-block": "canonical_sha256:b2879da45b2c4ed1346a0a029a4671d16354e12d3f9ed3850c66677e8029b5ab"
+    },
     "b5ae171": {
       "bin-codebase-context": "canonical_sha256:c44c27efc2423c89921ee3faf382f527bbd07436c1ebbbd9711175a026adc8ff",
       "bin-doc-gate": "canonical_sha256:d41afc17f33b757bdbc4b962013348bb6b2d69edc0f47072eb1064aebae64147",

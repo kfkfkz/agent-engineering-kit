@@ -66,6 +66,34 @@ if "`/memory-check <符号>`" not in memory_rules or "`$memory-check <符号>`" 
 # These are CLI tools. Calling them "skills" is what made generated next-step
 # prompts invent aliases, so the routing contract must classify them explicitly.
 delivery = (ROOT / "skills/repo-delivery/SKILL.md").read_text(encoding="utf-8")
+
+# A new goal in an existing conversation may never invoke a skill. Both host
+# instructions must carry the same early feedback and evidence boundaries.
+checkpoints = []
+for client in ("agents", "claude"):
+    guide = (ROOT / f"templates/{client}-md-section.md").read_text(encoding="utf-8")
+    rules = [line for line in guide.splitlines() if line.startswith("- 默认引导模式")]
+    if len(rules) != 1 or not all(s in rules[0] for s in (
+        "8 次", "3 分钟", "连续两轮", "自主模式", "证据和授权",
+    )):
+        errors.append(f"{client} 缺少默认取证节奏或自主模式边界")
+    checkpoints.append(rules)
+    for phrase in ("新目标重新分流", "实际目标工作树", "假设", "证据不足"):
+        if phrase not in guide:
+            errors.append(f"{client} 根指引缺少 {phrase}")
+if checkpoints[0] != checkpoints[1]:
+    errors.append("两个宿主的取证节奏不一致")
+for skill, phrases in {
+    "systematic-debugging": ("首次偏离", "反证", "尚未证实", "最小验证"),
+    "codebase-memory": ("跨工作树", "启动目录", "当前源码"),
+    "repo-delivery": ("首次取证前", "已有进展"),
+    "delivery-gate": ("待核实", "反证"),
+    "task-handoff": ("已排除", "未决假设"),
+}.items():
+    body = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    for phrase in phrases:
+        if phrase not in body:
+            errors.append(f"{skill} 缺少取证约束 {phrase}")
 delivery_references = "\n".join(
     path.read_text(encoding="utf-8")
     for path in sorted((ROOT / "skills/repo-delivery/references").glob("*.md"))
