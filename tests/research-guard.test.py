@@ -1,6 +1,7 @@
 """Claude hook contract, including delivered command and installer ownership."""
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import subprocess
@@ -59,6 +60,83 @@ class GuardTests(unittest.TestCase):
         self.tool("mcp__codebase-memory-mcp__list_projects")
         self.result("Connection closed", True)
         self.assertIsNone(self.tool("Bash", command="grep -rn loadOrder ."))
+
+    def test_discovery_and_overview_do_not_replace_symbol_queries(self):
+        self.tool("ToolSearch", query="search_graph")
+        self.result()
+        self.tool("mcp__codebase-memory-mcp__list_projects")
+        self.result()
+        self.tool("mcp__codebase-memory-mcp__get_architecture")
+        self.result()
+        hint = str(self.tool("Grep", pattern="getDataBaseInfoV2"))
+        self.assertEqual(self.state["graphs"], 0)
+        self.assertIn("deny", hint)
+        self.assertIn("list_projects", hint)
+        self.tool(GRAPH, name_pattern="getDataBaseInfoV2")
+        self.assertEqual(self.state["graphs"], 1)
+        self.assertIsNone(self.tool("Grep", pattern="getDataBaseInfoV2"))
+
+    def test_combined_structural_retry(self):
+        (self.root / "backend").mkdir()
+        query = 'grep -rn "getDataBaseInfoV2" backend --include=*.java | head'
+        batch = ('grep -rn "getDataBaseInfoV2" backend/impl/*.java | head -5; '
+                 'echo "---"; ' + query)
+        self.assertIn("deny", str(self.tool("Bash", command=query + " -10")))
+        self.assertIn("deny", str(self.tool("Bash", command=batch)))
+        self.tool(GRAPH, name_pattern="getDataBaseInfoV2")
+        self.assertIsNone(self.tool("Bash", command=batch))
+        self.start()
+        self.assertIn("deny", str(self.tool("Bash", command="rg loadOrder . && grep -rn loadOrder .")))
+        self.assertNotIn("deny", str(self.tool("Bash", command="rg loadOrder . && grep -rn loadOrder .")))
+
+    def test_batch_never_blocks_unclassified_or_mutating_commands(self):
+        for suffix in ("; touch done", " && sed -i s/x/y/ file", " > results", " | tee results",
+                       "; rg --pre helper loadOrder .", "; echo $(touch done)", "; find . -delete",
+                       "; grep -rn loadOrder . > results", " && mvn test", "; echo ok > log"):
+            with self.subTest(suffix=suffix):
+                self.start()
+                self.state["streak"] = 23
+                self.assertNotIn("deny", str(self.tool("Bash", command="rg loadOrder ." + suffix)))
+
+    def test_graph_retry_at_checkpoint_merges_pause(self):
+        self.tool("Bash", command="rg loadOrder .")
+        self.state["streak"] = 23
+        hint = str(self.tool("Bash", command="rg loadOrder .; grep -rn loadOrder . | head"))
+        self.assertIn("deny", hint)
+        self.assertIn("search_graph", hint)
+        self.assertIn("简报", hint)
+        self.assertIsNone(self.tool("Read", file_path="order.ts"))
+
+    def test_missing_graph_allows_search_batch(self):
+        self.tool("ToolSearch", query="search_graph")
+        self.result("No matching deferred tools found")
+        self.assertIsNone(self.tool("Bash", command="rg loadOrder .; grep -rn loadOrder ."))
+
+    def test_silent_investigation_pauses_on_next_safe_read_only_once(self):
+        for n in range(1, 24):
+            hint = self.tool("Read", file_path="test", offset=n)
+            if n in (8, 16):
+                self.assertIn("简报", str(hint))
+        self.assertNotIn("deny", str(self.tool("Bash", command="cat file; touch marker")))
+        self.assertNotIn("deny", str(self.tool("Bash", command="mvn test")))
+        self.append("assistant", dict(type="thinking", thinking="analysis"))
+        hint = str(self.tool("Read", file_path="next"))
+        self.assertIn("deny", hint)
+        self.assertIn("简报", hint)
+        self.assertIsNone(self.tool("Read", file_path="next"))
+        self.append("assistant", dict(type="text", text="已核对入口，只差一处字段映射。"))
+        self.assertIsNone(self.tool("Read", file_path="next"))
+        self.assertEqual(self.state["streak"], 1)
+        self.assertEqual(self.state["blocks"], 1)
+
+    def test_progress_or_writes_do_not_trigger_pause(self):
+        for _ in range(23):
+            self.tool()
+        self.append("assistant", dict(type="text", text="已确认调用方，继续核对返回值。"))
+        self.assertIsNone(self.tool("Glob", pattern="*.ts"))
+        self.state["streak"] = 24
+        self.assertIsNone(self.tool("Edit", file_path="file"))
+        self.assertEqual(self.state["streak"], 0)
 
     def test_tree_and_branch(self):
         self.tool(GRAPH, query="loadOrder")
@@ -143,6 +221,197 @@ class GuardTests(unittest.TestCase):
         self.assertNotIn(str(self.root), str(self.state))
         self.assertEqual(self.state["offset"], self.log.stat().st_size)
 
+    def diagnose(self):
+        self.start("批量删除提示成功，实际失败")
+        self.tool("Skill", skill="systematic-debugging")
+        self.tool(GRAPH, query="privateSymbol")
+        self.result()
+        self.tool("Read", file_path="mapper.xml")
+        self.result()
+        self.append("assistant", dict(type="text", text="根因已确认。最小修复方案：privatePatch。"))
+
+    def test_batch_delete_handoff(self):
+        self.diagnose()
+        self.now += 600
+        hint = self.start("嗯，你改吧")
+        self.assertIn("复用", str(hint))
+        self.assertNotIn("permissionDecision", str(hint))
+        self.assertNotIn("private", str(self.state))
+        self.assertEqual(len(self.state["prior"]), 2)
+        self.assertEqual(self.state["streak"], 0)
+        self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+        self.assertIn("复用", str(self.tool("Read", file_path="mapper.xml")))
+        self.assertIn("deny", str(self.tool("Grep", pattern="loadOrder")))
+        self.tool("Edit", file_path="mapper.xml")
+        self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+
+    def test_hook_never_decides_consent(self):
+        hints = set()
+        for prompt in ("嗯", "继续", "你改吧？", "别改", "嗯，你改吧", "只改第二个", "不要动，我还没确认"):
+            with self.subTest(prompt=prompt):
+                self.diagnose()
+                hints.add(str(self.start(prompt)))
+                self.assertNotIn("implement", self.state)
+                self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+        self.assertEqual(len(hints), 1)
+        self.diagnose()
+        self.assertIn("delivery-gate", str(self.start("你改吧，先评审代码")))
+        self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+        self.start("帮我排查")
+        self.assertIsNone(self.start("你改吧"))
+        self.diagnose()
+        (self.root / ".git/HEAD").write_text("ref: refs/heads/other")
+        self.start("你改吧")
+        self.assertFalse(self.state["seen"])
+        self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+
+    def test_real_followups_without_explicit_skill(self):
+        for prompt in ("嗯，你改吧。改完我验证", "前三个改，第四个不动",
+                       "第四个不管它，你记录就可以，其他的就按你说的修复"):
+            with self.subTest(prompt=prompt):
+                self.start("会不会是升级诱发的问题")
+                self.tool("Read", file_path="example.java")
+                self.result()
+                self.append("assistant", dict(type="text", text="原因已定位。要我修复吗？请确认。"))
+                hint = str(self.start(prompt))
+                self.assertIn("复用", hint)
+                self.assertIn("原话", hint)
+                self.assertNotIn("permissionDecision", hint)
+                self.assertEqual(len(self.state["prior"]), 1)
+                self.assertNotIn("implement", self.state)
+
+    def test_followup_question_reuses_but_never_authorizes(self):
+        self.diagnose()
+        self.assertIn("复用", str(self.start("这个会影响其他功能吗？")))
+        self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+        self.append("assistant", dict(type="text", text="只影响当前入口。"))
+        self.start("按方案修复")
+        self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+        self.diagnose()
+        self.start("还有另外一个问题，也按你说的修复")
+        self.assertFalse(self.state["seen"])
+        self.assertFalse(self.state.get("graph"))
+
+    def test_queued_scope_and_confirmation_do_not_erase_prior_queries(self):
+        self.diagnose()
+        self.usage(840442)
+        self.assertIn("过载", str(self.start("第四个不管它，你记录就可以")))
+        self.assertEqual(len(self.state["prior"]), 2)
+        self.assertIsNone(self.start("其他的就按你说的修复"))
+        self.assertEqual(len(self.state["prior"]), 2)
+        self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+        self.assertIn("复用", str(self.tool("Read", file_path="mapper.xml")))
+        (self.root / ".git/HEAD").write_text("ref: refs/heads/other")
+        self.start("继续")
+        self.assertFalse(self.state["prior"])
+
+    def usage(self, new, cached=0, written=0):
+        with self.log.open("a", encoding="utf-8") as f:
+            print(json.dumps(dict(type="assistant", message=dict(content=[], usage=dict(
+                input_tokens=new, cache_read_input_tokens=cached,
+                cache_creation_input_tokens=written, output_tokens=4000)))), file=f)
+
+    def test_context_is_latest_request_not_cumulative(self):
+        self.usage(149999)
+        self.assertIsNone(self.tool())
+        self.usage(10000, 130000, 10000)
+        self.assertIn("复用", str(self.tool()))
+        self.usage(150000)
+        self.assertIsNone(self.tool())
+        self.usage(300000)
+        self.assertIn("压缩", str(self.start("新增功能")))
+        self.usage(500000)
+        self.assertIn("过载", self.start("新的任务")["systemMessage"])
+        self.usage(510000)
+        self.assertIsNone(self.start("继续"))
+        self.usage(1000)
+        self.assertIsNone(self.start("新的任务"))
+        self.usage(310000)
+        self.assertIn("压缩", str(self.start("新的任务")))
+
+    def test_large_context_does_not_interrupt_confirmed_fix(self):
+        self.diagnose()
+        self.usage(840000)
+        hint = str(self.start("嗯，你改吧。改完我验证"))
+        self.assertIn("新任务", hint)
+        self.assertNotIn("deny", hint)
+        self.assertIn("复用", hint)
+        self.assertIsNone(self.tool("Edit", file_path="mapper.xml"))
+
+    def test_repeated_plain_display_blocked_once_only_if_unchanged(self):
+        file = self.root / "source"
+        file.write_text("before")
+        def show():
+            return self.tool("Bash", command="cat source")
+        self.assertIsNone(show())
+        self.result(error=True)
+        self.assertIsNone(show())
+        self.result()
+        file.write_text("after")
+        self.assertIsNone(show())
+        self.result()
+        self.assertIn("deny", str(show()))
+        self.assertNotIn("deny", str(show()))
+        for cmd in ("cat source | head", "cat source; echo done", "cat source > copy"):
+            self.tool("Bash", command=cmd)
+            self.result()
+            self.assertNotIn("deny", str(self.tool("Bash", command=cmd)))
+
+    def test_validation_repeat_advisory_only(self):
+        def check():
+            return self.tool("Bash", command="cd backend && mvn test | tail -20")
+        self.assertIsNone(check())
+        self.result(error=True)
+        self.assertIsNone(check())
+        self.result()
+        hint = str(check())
+        self.assertIn("验证", hint)
+        self.assertNotIn("deny", hint)
+        self.tool("Edit", file_path="source.java")
+        self.assertIsNone(check())
+
+    def test_confirmation_across_repeated_tree_switches(self):
+        other = self.root / "tenant"
+        other.mkdir()
+        (other / ".git").mkdir()
+        (other / ".git/HEAD").write_text("ref: refs/heads/tenant")
+        self.start("排查失败原因")
+        self.tool("Bash", command="cd tenant && cat mapper.xml")
+        self.result()
+        self.tool("Bash", command="cat other.xml")
+        self.result()
+        self.append("assistant", dict(type="text", text="根因及修复方案已列出"))
+        self.start("你改吧")
+        self.assertEqual(len(self.state["prior"]), 2)
+        self.assertIsNone(self.tool("Bash", command="cat mapper.xml"))
+        self.assertIn("复用", str(self.tool("Bash", command="cd tenant && cat mapper.xml")))
+
+    def test_worktree_advance_invalidates_resume(self):
+        self.diagnose()
+        (self.root / ".git/logs").mkdir()
+        (self.root / ".git/logs/HEAD").write_text("new commit")
+        self.assertIsNone(self.start("嗯，你改吧"))
+        self.assertFalse(self.state["seen"])
+        self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+
+    def test_no_gate_block_after_edit_or_failure(self):
+        for name in ("Edit", "Write", "Bash"):
+            self.diagnose()
+            self.start("直接修复")
+            self.tool(name, command="pytest tests/", file_path="a")
+            self.result(error=True)
+            self.assertIsNone(self.tool("Skill", skill="delivery-gate"))
+
+    def test_answer_is_context_not_permission(self):
+        self.diagnose()
+        self.tool("AskUserQuestion")
+        self.result("privateAnswer")
+        hint = self.tool("Read", file_path="other.xml")
+        self.assertIn("确认", str(hint))
+        self.assertNotIn("privateAnswer", str(self.state))
+        self.assertNotIn("permissionDecision", str(hint))
+        self.assertIsNone(self.tool("Read", file_path="another.xml"))
+
 
 class InstallerTests(unittest.TestCase):
     def setUp(self):
@@ -165,8 +434,20 @@ class InstallerTests(unittest.TestCase):
                          "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "echo user"}]}]}}
         self.settings.write_text(json.dumps(old))
         self.install()
+        # Simulate the previous matcher sharing a group with a user-owned hook.
+        config = json.loads(self.settings.read_bytes())
+        group = config["hooks"]["PreToolUse"][-1]
+        group["matcher"] = group["matcher"].replace("Skill|", "")
+        user_hook = {"type": "command", "command": "echo local"}
+        group["hooks"].append(user_hook)
+        old["hooks"]["PreToolUse"].append({"matcher": group["matcher"], "hooks": [user_hook]})
+        self.settings.write_text(json.dumps(config))
+        self.install("--update")
         self.install("--update")
         hooks = json.loads(self.settings.read_bytes())["hooks"]
+        self.assertTrue(any(re.fullmatch(g["matcher"], "Skill") and
+                            any("research-guard" in h["command"] for h in g["hooks"])
+                            for g in hooks["PreToolUse"]))
         for name in ("UserPromptSubmit", "PreToolUse"):
             commands = [h["command"] for group in hooks[name] for h in group["hooks"]
                         if "research-guard" in h["command"]]

@@ -470,6 +470,8 @@ done
 # 两端自然语言与技能入口均保留实施前的用户确认。
 grep -q -- '--plan-file' "$P/.claude/skills/repo-delivery/SKILL.md" \
     && grep -q '有当前范围裁决、适用冻结和评审凭证才汇报' "$P/.agents/skills/design-pipeline/SKILL.md" \
+    && grep -q '同一文档集中修改后复核一次' "$P/.agents/skills/design-pipeline/SKILL.md" \
+    && grep -q '汇报前立即核对计划范围' "$P/.claude/skills/design-pipeline/SKILL.md" \
     && grep -q '可再次查看、接口只返回一次' "$P/.agents/skills/design-pipeline/references/reviewer-issues.md" \
     && ok "计划交接复核范围与跨文档承诺" \
     || bad "计划交接检查缺失"

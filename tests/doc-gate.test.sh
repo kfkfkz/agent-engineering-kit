@@ -672,6 +672,16 @@ assert_eq "主链业务流程设计 freeze" "$rc" "0"
 run_rc python3 "$DG" check "$D" --stage 详细设计
 assert_eq "check 详细设计 通过（业务流程设计已签核冻结）" "$rc" "0"
 
+cp "$D/详细设计.md" "$T/trace-design.original"
+sed -i 's/对应 F1 \/ A1）/对应 F1 \/ A1、A1a）/' "$D/详细设计.md"
+printf '\n### D5a：密钥延期（对应 F1 / A1）\n' >> "$D/详细设计.md"
+rc=0
+TRACE_OUT="$(python3 "$DG" check "$D" --stage 详细设计)" || rc=$?
+assert_eq "详细设计拒绝带后缀的编号和验收引用" "$rc" "1"
+printf '%s\n' "$TRACE_OUT" | grep -q '追踪编号格式：详细设计.md.*A1a.*D5a' \
+    && ok "诊断列出原始的 A1a 和 D5a" || bad "设计编号诊断缺项: $TRACE_OUT"
+cp "$T/trace-design.original" "$D/详细设计.md"
+
 run_rc python3 "$DG" gate "$D" --stage 详细设计
 assert_eq "gate 详细设计 缺 issues.json 被拒" "$rc" "3"
 
@@ -774,6 +784,14 @@ assert_eq "缺 location 字段被拒" "$rc" "3"
 
 run_rc python3 "$DG" check "$D" --stage 计划
 assert_eq "check 计划 通过（追踪 A→TC、T→D）" "$rc" "0"
+cp "$D/任务清单.md" "$T/trace-tasks.original"
+sed -i 's/对应设计：D1、D2/对应设计：D1、D1a、D2/' "$D/任务清单.md"
+rc=0
+TRACE_OUT="$(python3 "$DG" check "$D" --stage 计划)" || rc=$?
+assert_eq "存在合法 D1 时也必须拒绝 D1a 引用" "$rc" "1"
+printf '%s\n' "$TRACE_OUT" | grep -q '追踪编号格式：任务清单.md.*D1a' \
+    && ok "任务编号诊断保留完整引用" || bad "任务编号诊断缺项: $TRACE_OUT"
+cp "$T/trace-tasks.original" "$D/任务清单.md"
 run_rc python3 "$DG" gate "$D" --stage 计划
 assert_eq "gate 计划 PASS" "$rc" "0"
 assert_grep "计划凭证保存执行前基线" 'execution_baseline_hashes' "$D/reviews/计划.gate.json"

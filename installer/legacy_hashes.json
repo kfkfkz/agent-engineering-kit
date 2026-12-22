@@ -219,6 +219,15 @@
     "37b2ef7": {
       "memory-readme-seed": "canonical_sha256:0546f02205a5942c6ee374080ed05b3b3b567e8d486806988983aaf2b1f69be2"
     },
+    "39a88c6": {
+      "bin-research-guard": "canonical_sha256:0a97adb55fe4ed65958e6296d79ded98c703ac065a7171fe314e4b8ffa556c3d",
+      "claude-md-block": "canonical_sha256:587f34b5d2816208e78ac8e8d609f5759223593b18fe20ccbf9d7e1562b13d20",
+      "skill-agents-codebase-memory": "canonical_sha256:1ddb2b83bfc46f78212119474cb9f8e23d0d2a7725eda6bc1b8cfbef6085ef33",
+      "skill-claude-codebase-memory": "canonical_sha256:1ddb2b83bfc46f78212119474cb9f8e23d0d2a7725eda6bc1b8cfbef6085ef33"
+    },
+    "39a88c6:legacy-section": {
+      "claude-md-block": "canonical_sha256:1a02aba1e39929a0ec8f9f8c750139a8b9e210babec7d89bcf1ac3ee9f11acb7"
+    },
     "3f010dc": {
       "bin-agent-engineering-mcp": "canonical_sha256:f923be647a36dd82ae838ca2d46e58438ab23d9dc2297bb93ff8ba8bae838e59"
     },

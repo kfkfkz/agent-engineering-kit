@@ -607,55 +607,81 @@ def parse_scenarios(text: str) -> dict[str, dict]:
     return out
 
 
-def parse_a_items(text: str) -> dict[str, dict]:
+_TRACE_ID = r"(?:[AFDT]|TC-|PAGE-)[0-9]+"
+_TRACE_TOKEN = re.compile(rf"(?<![A-Za-z0-9_]){_TRACE_ID}(?:[A-Za-z0-9_]|-(?!{_TRACE_ID})(?=[A-Za-z0-9_]))*")
+
+
+def _trace_references(text: str, prefixes: tuple[str, ...], invalid: set[str] | None) -> list[str]:
+    refs = []
+    for token in _TRACE_TOKEN.findall(text):
+        if not token.startswith(prefixes):
+            continue
+        if re.fullmatch(_TRACE_ID, token):
+            refs.append(token)
+        elif invalid is not None:
+            invalid.add(token)
+    return refs
+
+
+def _trace_declarations(text: str, before: str, prefix: str, after: str, invalid: set[str] | None):
+    pattern = before + rf"({re.escape(prefix)}[0-9]+[\w-]*)" + after
+    for match in re.finditer(pattern, text, re.M):
+        if re.fullmatch(_TRACE_ID, match[1]):
+            yield match
+        elif invalid is not None:
+            invalid.add(match[1])
+
+
+def parse_a_items(text: str, invalid: set[str] | None = None) -> dict[str, dict]:
     """A-ID → {scenarios: [n], text}（验收项）。"""
     out = {}
-    for m in re.finditer(r"^- \[[ x]\]\s*(A\d+)：(.*)$", text, re.M):
+    for m in _trace_declarations(text, r"^- \[[ x]\][ \t]*", "A", r"：(.*)$", invalid):
         rest = m.group(2).strip()
         out[m.group(1)] = {"scenarios": re.findall(r"场景\s*(\d+)", rest), "text": rest}
     return out
 
 
-def parse_f_items(text: str) -> dict[str, dict]:
+def parse_f_items(text: str, invalid: set[str] | None = None) -> dict[str, dict]:
     """F-ID → {covers: [A-ID]}（概要设计功能点）。"""
     out = {}
-    for m in re.finditer(r"^###\s*(F\d+)：(.*)$", text, re.M):
+    for m in _trace_declarations(text, r"^###[ \t]*", "F", r"：(.*)$", invalid):
         block = _block(text, m.start())
         cov = re.search(r"覆盖验收项：\s*(.+)", block)
-        out[m.group(1)] = {"covers": re.findall(r"A\d+", cov.group(1)) if cov else []}
+        out[m.group(1)] = {"covers": _trace_references(cov.group(1), ("A",), invalid) if cov else []}
     return out
 
 
-def parse_d_items(text: str) -> dict[str, dict]:
+def parse_d_items(text: str, invalid: set[str] | None = None) -> dict[str, dict]:
     """D-ID → {f: [F-ID], a: [A-ID]}（详细设计落点）。"""
     out = {}
-    for m in re.finditer(r"^###\s*(D\d+)：(.*)$", text, re.M):
+    for m in _trace_declarations(text, r"^###[ \t]*", "D", r"：(.*)$", invalid):
         refm = re.search(r"（对应\s*([^）]+)）", m.group(2))
         refs = refm.group(1) if refm else ""
-        out[m.group(1)] = {"f": re.findall(r"F\d+", refs), "a": re.findall(r"A\d+", refs)}
+        out[m.group(1)] = {"f": _trace_references(refs, ("F",), invalid),
+                           "a": _trace_references(refs, ("A",), invalid)}
     return out
 
 
-def parse_tc_items(text: str) -> dict[str, dict]:
+def parse_tc_items(text: str, invalid: set[str] | None = None) -> dict[str, dict]:
     """TC-ID → {accepts: [A-ID]}（测试方案用例清单行）。"""
     out = {}
-    for m in re.finditer(r"^\|\s*(TC-\d+)\s*\|(.+)$", text, re.M):
+    for m in _trace_declarations(text, r"^\|[ \t]*", "TC-", r"[ \t]*\|(.+)$", invalid):
         cells = [c.strip() for c in m.group(2).split("|")]
-        accepts = re.findall(r"A\d+", cells[1]) if len(cells) > 1 else []
+        accepts = _trace_references(cells[1], ("A",), invalid) if len(cells) > 1 else []
         out[m.group(1)] = {"accepts": accepts}
     return out
 
 
-def parse_t_items(text: str) -> dict[str, dict]:
+def parse_t_items(text: str, invalid: set[str] | None = None) -> dict[str, dict]:
     """T-ID → {designs: [D/TC-ID], has_scope, has_verify}（任务清单）。"""
     out = {}
-    for m in re.finditer(r"^###\s*(T\d+)：(.*)$", text, re.M):
+    for m in _trace_declarations(text, r"^###[ \t]*", "T", r"：(.*)$", invalid):
         block = _block(text, m.start())
         des = re.search(r"对应设计：\s*(.+)", block)
         scope = re.search(r"预计修改范围：\s*(.+)", block)
         verify = re.search(r"验证方式：\s*(.+)", block)
         out[m.group(1)] = {
-            "designs": re.findall(r"(?:D\d+|TC-\d+)", des.group(1)) if des else [],
+            "designs": _trace_references(des.group(1), ("D", "TC-"), invalid) if des else [],
             "has_scope": bool(scope and _placeholders(scope.group(1)) == []
                             and scope.group(1).strip() not in ("", "无")),
             "has_verify": bool(verify and _placeholders(verify.group(1)) == []
@@ -664,16 +690,16 @@ def parse_t_items(text: str) -> dict[str, dict]:
     return out
 
 
-def parse_page_items(text: str) -> dict[str, dict]:
+def parse_page_items(text: str, invalid: set[str] | None = None) -> dict[str, dict]:
     """PAGE-ID → {refs, states_ok}（UI设计页面清单）。"""
     out = {}
-    for m in re.finditer(r"^###\s*(PAGE-\d+)：(.*)$", text, re.M):
+    for m in _trace_declarations(text, r"^###[ \t]*", "PAGE-", r"：(.*)$", invalid):
         refm = re.search(r"（对应\s*([^）]+)）", m.group(2))
         refs = refm.group(1) if refm else ""
         block = _block(text, m.start())
         has_na = "不适用" in block
         states_ok = has_na or all(s in block for s in UI_STATES)
-        out[m.group(1)] = {"refs": re.findall(r"(?:F\d+|A\d+)", refs), "states_ok": states_ok}
+        out[m.group(1)] = {"refs": _trace_references(refs, ("F", "A"), invalid), "states_ok": states_ok}
     return out
 
 
@@ -2369,6 +2395,14 @@ def run_checks(req_dir: Path, stage: str, dynamic_state=None, *,
         except UnicodeDecodeError:
             return None
 
+    def parse_trace_items(parser, document: str, text: str):
+        invalid = set()
+        items = parser(text, invalid)
+        if invalid:
+            c.add("id", f"追踪编号格式：{document}", False,
+                  "无效编号或引用（使用纯数字序号）: " + "、".join(sorted(invalid)))
+        return items
+
     if dynamic_state is not None and not spec["docs"]:
         if stage == 'UI设计':
             scope = _current_ui_coverage(c, req_dir, dynamic_state, False)
@@ -2389,6 +2423,7 @@ def run_checks(req_dir: Path, stage: str, dynamic_state=None, *,
 
     # ── 需求意图（薄输入拒绝——任何阶段都校验最上游，需求分析阶段本身也检查）──
     req_text = read_document("需求分析.md")
+    req_a = {}
     if req_text is not None:
         scen = parse_scenarios(req_text)
         ok_scen = bool(scen) and all(
@@ -2397,8 +2432,8 @@ def run_checks(req_dir: Path, stage: str, dynamic_state=None, *,
             for s in scen.values())
         c.add("intent", "需求场景完整（前置/操作/结果 已填）", ok_scen,
               "场景为空或 Given/When/Then 未填写/仍为占位符" if not ok_scen else "")
-        a_items = parse_a_items(req_text)
-        ok_a = bool(a_items) and all(not _placeholders(v["text"]) for v in a_items.values())
+        req_a = parse_trace_items(parse_a_items, "需求分析.md", req_text)
+        ok_a = bool(req_a) and all(not _placeholders(v["text"]) for v in req_a.values())
         c.add("intent", "验收项非占位", ok_a,
               "验收项为空或仍为占位符" if not ok_a else "")
 
@@ -2417,7 +2452,7 @@ def run_checks(req_dir: Path, stage: str, dynamic_state=None, *,
                                           'uses_f': [ref for ref in point['uses'] if ref.startswith('F')],
                                           'a': [ref for ref in refs if ref.startswith('A')]}
             else:
-                items = parse_d_items(read_document(name) or '')
+                items = parse_trace_items(parse_d_items, name, read_document(name) or '')
             if roles and combined.keys() & items.keys():
                 raise ValueError('WRITER_CONFLICT: mapped and native design points have duplicate IDs')
             combined.update(items)
@@ -2454,19 +2489,17 @@ def run_checks(req_dir: Path, stage: str, dynamic_state=None, *,
                                             frame.sources()[owner].decode('utf-8'))
             points = mapped_roles['业务流程设计.md']['points']
             features = set(_feature_items(req_dir, dynamic_state, read_document('概要设计.md') or ''))
-            known = features | set(parse_a_items(req_text or ''))
+            known = features | set(req_a)
             c.add('trace', '外部业务流程覆盖当前功能点且引用有效',
                   features == {point['id'] for point in points}
                   and all(set(point['covers'] + point['uses']) <= known for point in points))
 
     # ── 各阶段追踪链 ──
-    req_a = parse_a_items(req_text) if req_text else {}
-
     if stage == "概要设计":
         if '概要设计.md' in mapped_roles:
             f_items = {point['id']: {'covers': point['covers']} for point in mapped_roles['概要设计.md']['points']}
         else:
-            f_items = parse_f_items(read_document("概要设计.md") or "")
+            f_items = parse_trace_items(parse_f_items, "概要设计.md", read_document("概要设计.md") or "")
         covered = [a for f in f_items.values() for a in f["covers"]]
         dangling = [a for f in f_items.values() for a in f["covers"] if a not in req_a]
         c.add("trace", "每个验收项被 ≥1 功能点覆盖",
@@ -2478,7 +2511,7 @@ def run_checks(req_dir: Path, stage: str, dynamic_state=None, *,
     if stage == "UI设计":
         if mapped_stage is None:
             text, mapped_ui = read_document("UI设计.md") or "", None
-            pages = parse_page_items(text)
+            pages = parse_trace_items(parse_page_items, "UI设计.md", text)
         else:
             text, mapped_ui = _ui_stage_material(req_dir, dynamic_state, mapped_stage)
             blocks = _ui_page_blocks(text, mapped_ui)
@@ -2512,8 +2545,8 @@ def run_checks(req_dir: Path, stage: str, dynamic_state=None, *,
     if stage == "计划":
         task_text = read_document("任务清单.md") or ""
         test_text = read_document("测试方案.md") or ""
-        t_items = parse_t_items(task_text)
-        tc_items = parse_tc_items(test_text)
+        t_items = parse_trace_items(parse_t_items, "任务清单.md", task_text)
+        tc_items = parse_trace_items(parse_tc_items, "测试方案.md", test_text)
         d_all = design_items(_effective_stage_spec('详细设计', dynamic_state)['docs'])
 
         covered_a = [a for v in tc_items.values() for a in v["accepts"]]

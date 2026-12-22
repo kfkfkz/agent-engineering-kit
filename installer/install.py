@@ -42,6 +42,7 @@ from .registry import (
     _SPEC_ORDER,
     FRAGMENT_ABSENT,
     KIT_DIR,
+    RESEARCH_MATCHER_V1,
     STATE_REGISTRY,
     CodexLinkSpec,
     ResourceSpec,
@@ -106,9 +107,20 @@ def merge_hook(container: dict, hook: dict, spec: ResourceSpec) -> dict:
             continue
         for h in entry["hooks"]:
             if isinstance(h, dict) and h.get("command") == spec.expected_hook_command:
+                # Move only our hook out of the old group. A shared matcher must
+                # never cause other commands to start running on Skill calls.
+                if (spec.id == "research-hook-PreToolUse"
+                        and entry.get("matcher") == RESEARCH_MATCHER_V1):
+                    entry["hooks"].remove(h)
+                    if not entry["hooks"] and set(entry) == {"hooks", "matcher"}:
+                        ss.remove(entry)
+                    break
                 h.clear()
                 h.update(hook)
                 return container
+        else:
+            continue
+        break
     for entry in ss:
         if isinstance(entry, dict) and entry.get("matcher") == spec.hook_matcher:
             entry_hooks = entry.get("hooks")

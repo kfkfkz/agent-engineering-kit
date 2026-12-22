@@ -112,6 +112,8 @@ GITIGNORE_END = "# agent-engineering-kit:end"
 HOOK_COMMAND = '"$CLAUDE_PROJECT_DIR/.repo-memory-kit/bin/session-reminder"'
 HOOK_MATCHER = "startup|resume"
 HOOK_TIMEOUT = 5
+RESEARCH_MATCHER_V1 = "^(Bash|Grep|Glob|Read|Edit|Write|MultiEdit|ToolSearch|AskUserQuestion|mcp__codebase[-_]memory.*)$"
+RESEARCH_MATCHER = RESEARCH_MATCHER_V1.replace("ToolSearch|", "Skill|ToolSearch|")
 
 # ── 存量旧行组（无标记形态）识别——仅限有历史包袱的三个容器资源 ──
 # 旧 install.sh 曾以"裸段落"形式写入：CLAUDE/AGENTS 的「项目记忆」二级标题段
@@ -184,7 +186,7 @@ def _root_specs() -> list[ResourceSpec]:
             expected_hook_command='python3 -IS "$CLAUDE_PROJECT_DIR/.repo-memory-kit/bin/research-guard"')
           for event, matcher in (
               ("UserPromptSubmit", None),
-              ("PreToolUse", "^(Bash|Grep|Glob|Read|Edit|Write|MultiEdit|ToolSearch|AskUserQuestion|mcp__codebase[-_]memory.*)$"),
+              ("PreToolUse", RESEARCH_MATCHER),
           )],
     ]
 

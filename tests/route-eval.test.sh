@@ -629,6 +629,7 @@ assert check(card, scope.replace("frontend/system/list/**", "frontend/**"))[0] =
 assert check(card, scope.replace("frontend/system/list/**", "../other.java"))[0] == 3
 assert check(card, scope.replace("`frontend/system/list/**`（仅本页）", "待定"))[0] == 3
 assert check(card, scope + "\n```md\n" + cross + "```\n")[0] == 0
+assert check(card, scope + cross.replace("T2：", "T2a："))[0] == 3
 PY
 
 echo "route-eval 测试: $pass 通过, $fail 失败"

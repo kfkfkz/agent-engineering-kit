@@ -309,10 +309,12 @@ def planned_task_paths(plan: Path) -> list[str]:
     tasks = set()
     for block in blocks[1:]:
         heading, _, body = block.partition("\n")
-        task = re.match(r"^(T[1-9]\d*)\s*[:：]", heading)
+        task = re.match(r"^(T[0-9]+[\w-]*)\s*[:：]", heading)
         if task is None:
             continue
         ident = task[1]
+        if not re.fullmatch(r"T[1-9][0-9]*", ident):
+            raise RouteError(f"任务清单编号无效（使用纯数字序号）: {ident}")
         if ident in tasks:
             raise RouteError(f"任务清单含重复任务 {ident}")
         tasks.add(ident)

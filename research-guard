@@ -10,8 +10,11 @@ import sys
 import time
 
 LIMIT = 65536
-GRAPH = '先绑定目标工作树图谱。工具未显示用 ToolSearch(query="search_graph")，按返回全名调用。图谱不可用或不覆盖时说明原因，改用定向源码查询。'
+GRAPH = ('list_projects 只列项目。先在目标工作树用 search_graph 查符号，工具未显示用 '
+         'ToolSearch(query="search_graph") 发现全名。无索引或不覆盖时说明缺口，定向读源码。')
 FOCUS = "先简报已知、缺口和下一步。已有结论就交付；方案已确认时只补会改变实施的证据，停止同类扩查。"
+RESUME = ("按用户原话和上下文判断是否同一任务及授权范围。仅同一任务复用有效诊断和回归方案，"
+          "追问只答疑，未确认不动手。")
 
 
 def digest(value):
@@ -38,22 +41,48 @@ def scope(path):
                     git = os.path.join(root, os.fsdecode(f.readline(4096)).strip().removeprefix("gitdir: "))
             head = os.path.join(git, "HEAD")
             if os.path.isfile(head):
+                # A commit can advance a branch without changing the HEAD ref.
+                # Use the worktree-local reflog stamp when available.
+                try:
+                    stamp = os.stat(os.path.join(git, "logs", "HEAD")).st_mtime_ns
+                except OSError:
+                    stamp = None
                 with open(head, "rb") as f:
-                    return digest((root, f.read(512)))
+                    return digest((root, f.read(512), stamp))
             return digest(root)
         root = os.path.dirname(root)
     return digest(os.environ.get("CLAUDE_PROJECT_DIR", path))
 
 
+def search_batch(cmd, cwd):
+    """Accept only short chains of simple searches with optional visual separators."""
+    parts = re.split(r"&&|[;\n]", cmd)
+    if len(parts) > 12 or re.search(r"[\\`$<>(){}#]", cmd):
+        return "compound", cwd
+    target = None
+    for part in parts:
+        part = part.strip()
+        if re.fullmatch(r"""echo\s+['"]?[-=]+['"]?""", part):
+            continue
+        if "&" in part or not re.match(r"(?:rg|grep)\s", part):
+            return "compound", cwd
+        action, path = classify("Bash", {"command": part}, cwd)
+        if action not in ("broad", "uncertain", "search"):
+            return "compound", cwd
+        if action == "broad":
+            target = path
+    return ("batch", target) if target else ("search", cwd)
+
+
 def classify(name, args, cwd):
-    """Only simple, recursive symbol lookups can be denied. Never parse a pipeline as safe to interrupt."""
+    """Unknown shell fragments can contribute to a reminder, never a denial."""
     path = os.path.join(cwd, args.get("file_path") or args.get("path") or ".")
     if name in ("Edit", "Write", "MultiEdit"):
         return "edit", path
     if name.startswith("mcp__codebase"):
         op = name.rsplit("__", 1)[-1]
         return ("graph" if op in ("search_graph", "get_code_snippet", "trace_path",
-                                  "query_graph", "get_architecture") else "lookup"), cwd
+                                  "query_graph") else "lookup"), cwd
     if name == "Read":
         return "read", path
     if name == "Glob":
@@ -68,21 +97,30 @@ def classify(name, args, cwd):
         if cd:
             cwd = os.path.join(cwd, cd[1].strip("'\""))
             cmd = cmd[cd.end():]
-        cmd = cmd.replace("2>/dev/null", "")
+        display = re.fullmatch(r"(?:cat|(?:head|tail)(?: -n? ?\d+)?) (?!-)([\w./-]+)", cmd)
+        if display and not cd:
+            return "display", os.path.join(cwd, display[1])
         if re.search(r"(?:^|[;&|]\s*)(?:\./)?(?:mvnw?|gradlew?|make|npm|pnpm|pytest|docker|kubectl|ssh|deploy)\b", cmd):
             return "wait", cwd
+        if re.match(r"(?:rg|grep)\s", cmd) and re.search(r"&&|[;\n]", cmd):
+            return search_batch(cmd, cwd)
+        cmd = cmd.replace("2>/dev/null", "")
         if re.search(r"[;&\n`$<>]", cmd):
-            # Compound shell commands can contribute to a reminder, never a denial.
             if re.match(r"(?:rg|grep|find|sed|cat|head|tail|awk|ls)\s", cmd):
                 return "compound", cwd
             return "other", cwd
         # A display-only tail is common in large-repository searches.
         cmd = re.sub(r"\|\s*(head|tail)(?:\s+-(?:n\s*)?\d+)?\s*$", "", cmd)
-        words = shlex.split(cmd)
+        try:
+            words = shlex.split(cmd)
+        except ValueError:
+            return "compound", cwd
         if not words or words[0] not in ("rg", "grep", "find", "sed", "cat", "head", "tail", "awk"):
             return "other", cwd
         if words[0] not in ("rg", "grep"):
             return "lookup", cwd
+        if any(arg.startswith(("--pre", "--hostname-bin")) for arg in words):
+            return "compound", cwd
         if "|" in cmd:
             return ("pipeline" if re.search(r"\b(?:rg|grep\s+-\w*[rR])", cmd) else "lookup"), cwd
         opts = [s for s in words[1:] if s.startswith("-")]
@@ -101,19 +139,24 @@ def classify(name, args, cwd):
     literal = re.search(r"\b(logs?|json|ya?ml|toml|properties|xml|sql|txt|md|config)\b|--fixed-strings|-F", filters + " " + path, re.I)
     if recursive and symbol and not literal:
         return ("broad" if code else "uncertain"), path
-    return "lookup", path
+    return "search", path
 
 
-def observe(state, transcript, now, reset=False):
+def observe(state, transcript, now):
     """Read only new JSONL records, capped even on very large or resumed sessions."""
     if not transcript or not os.path.isfile(transcript) or not transcript.endswith(".jsonl"):
         return
     with open(transcript, "rb") as f:
         end = f.seek(0, 2)
-        start = state.get("offset", end)
+        start = state.get("offset")
         state["offset"] = end
-        if reset or start >= end:
+        if start == end:
             return
+        fresh = start is None or start > end
+        if fresh:
+            start = 0
+            state.pop("context", None)
+            state.pop("reported", None)
         f.seek(max(start, end - LIMIT))
         lines = f.read(LIMIT).splitlines(keepends=True)
     for line in lines:
@@ -130,13 +173,26 @@ def observe(state, transcript, now, reset=False):
             continue
         if row.get("type") not in ("assistant", "user"):
             continue
-        for item in row.get("message", {}).get("content", []):
+        message = row.get("message", {})
+        if row["type"] == "assistant" and isinstance(message.get("usage"), dict):
+            usage = message["usage"]
+            tokens = sum(v for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+                         if type(v := usage.get(k)) is int and v > 0)
+            if tokens:
+                state["context"] = tokens
+        if fresh:  # A new hook may sample usage, never inherit pre-existing decisions.
+            continue
+        for item in message.get("content", []):
             if not isinstance(item, dict):
                 continue
             if row.get("type") == "assistant" and item.get("type") == "text" and item.get("text", "").strip():
                 state.update(streak=0, since=now, timed=False, last_hint=-8)
+                state["reported"] = True
             if row.get("type") == "user" and item.get("type") == "tool_result":
                 call = digest(item.get("tool_use_id"))
+                if call == state.get("question"):
+                    state.pop("question")
+                    state["answered"] = not item.get("is_error")
                 if call == state.get("discovery"):
                     content = str(item.get("content", ""))
                     if item.get("is_error") or "No matching deferred tools found" in content or "Connection closed" in content:
@@ -147,27 +203,72 @@ def observe(state, transcript, now, reset=False):
 
 
 def decide(event, state, now):
+    new_session = not state
+    observe(state, event.get("transcript_path"), now)
+    tokens = state.get("context", 0)
+    tier = sum(tokens >= threshold for threshold in (150000, 300000, 500000))
+    previous = state.get("tier", 0)
+    result = route(event, state, now, new_session)
+    state.update(context=tokens, tier=min(previous, tier))
+    # Never suggest compression in the middle of a tool loop. Once per crossing.
+    if (tier <= previous or state.get("auto")
+            or (tier >= 2 and event["hook_event_name"] != "UserPromptSubmit")
+            or (result and "permissionDecision" in result["hookSpecificOutput"])):
+        return result
+    state["tier"] = tier
+    hint = ("上下文较长，复用已有结果，只查差异。" if tier == 1 else
+            "上下文较长，换任务时建议压缩。" if tier == 2 else
+            "上下文过载，仅在切换任务时建议压缩或开新任务会话。")
+    if result:
+        result["hookSpecificOutput"]["additionalContext"] += hint
+    else:
+        result = reply(event["hook_event_name"], hint)
+    if tier == 3:
+        result["systemMessage"] = "[aek] " + hint
+    return result
+
+
+def route(event, state, now, new_session):
     kind = event["hook_event_name"]
     prompt = kind == "UserPromptSubmit"
-    if prompt or not state:
-        state.clear()
-        state.update(since=now, streak=0, calls=0, graphs=0, repeats=0, notices=0,
-                     blocks=0, seen=[], pending={}, guarded=False, paused=False, timed=False)
-    observe(state, event.get("transcript_path"), now, prompt)
     cwd = event["cwd"]
+    if prompt or new_session:
+        # Previous queries are advisory only. Neither user consent nor task
+        # continuity can be inferred by the hook, even for a very short reply.
+        origin = scope(cwd)
+        same = origin == state.get("origin")
+        prior = state.get("seen", []) if same and state.get("reported") else []
+        handoff = bool(same and state.get("reported") and (prior or state.get("debug")))
+        if same and not state.get("reported") and not state.get("calls"):
+            # Consecutive queued user messages can split a single instruction.
+            prior = state.get("prior", [])
+        offset = state.get("offset")
+        state.clear()
+        state.update(offset=offset, since=now, streak=0, calls=0, graphs=0, repeats=0, notices=0,
+                     blocks=0, seen=[], pending={}, guarded=False, paused=False, timed=False,
+                     prior=prior, origin=origin, tree=origin)
     if prompt:
-        state["tree"] = scope(cwd)
         text = event.get("prompt", "")[:2048]
         state["auto"] = bool(re.match(r"^(?:请)?(?:开启|使用|切换到)?自主模式", text.strip()))
         if re.search(r"代码评审|评审代码|审查代码|code review|review.*代码", text, re.I):
             return reply(kind, "用 delivery-gate 限定评审范围，先查目标工作树图谱，复用现有证据。")
         if re.search(r"排查|定位|bug\b|异常|报错|故障|失败|根因", text, re.I):
-            return reply(kind, "先用 systematic-debugging，说明目标和首个核查点。结构检索先查目标工作树图谱，区分事实与假设。")
+            state["debug"] = True
+            return reply(kind, (RESUME if handoff else "") + "新排查先用 systematic-debugging，简报核查点，结构检索先查目标工作树图谱，区分事实与假设。")
         if re.search(r"开发功能|实现功能|新增功能|重构|迁移代码", text):
             return reply(kind, "先用 repo-delivery 分流，核对目标工作树，复用有效证据。")
+        if handoff:
+            return reply(kind, RESUME)
         return
 
     name, args = event["tool_name"], event["tool_input"]
+    if name == "Skill":
+        skill = args.get("skill")
+        if skill == "systematic-debugging":
+            state["debug"] = True
+        if state.pop("answered", False):
+            return reply(kind, RESUME)
+        return
     if name == "ToolSearch":
         query = args.get("query", "").strip()
         if "search_graph" in query and not query.startswith("select:"):
@@ -184,65 +285,94 @@ def decide(event, state, now):
         state["waiting"] = True
         if name == "AskUserQuestion":
             state.update(streak=0, timed=False, last_hint=-8)
-        return
-    if state.pop("waiting", False):
+            if state.get("debug") and event.get("tool_use_id"):
+                state["question"] = digest(event["tool_use_id"])
+        elif re.search(r"\b(?:test|check|verify|pytest)\b", args.get("command", "")):
+            action = "check"
+        if action != "check":
+            return
+    elif state.pop("waiting", False):
         state["since"] = now
     if action == "other":
         return
     if action == "edit":
-        state.update(streak=0, since=now, timed=False, last_hint=-8, seen=[], pending={}, graph=False)
+        state.update(streak=0, since=now, timed=False, last_hint=-8, seen=[], pending={},
+                     graph=False, prior=[], reported=False, answered=False)
         return
     tree = scope(path)
     if tree != state.get("tree"):
-        state.update(tree=tree, seen=[], pending={}, graph=False, hinted=False)
+        # Query keys already contain the target tree. Keep bounded history for
+        # returning to it, but never transfer a graph attempt to another tree.
+        state.update(tree=tree, graph=False, hinted=False, guarded=False, batch_guarded=False,
+                     unavailable=False)
     state["calls"] += 1
     if action == "graph":
         state["graphs"] += 1
         state["graph"] = True  # an attempt, never evidence of success
-    if not state.get("graph") and not state.get("unavailable"):
-        if action == "broad" and not state["guarded"]:
+    missing = not state.get("graph") and not state.get("unavailable")
+    guard = missing and ((action == "broad" and not state["guarded"])
+                         or (action == "batch" and not state.get("batch_guarded")))
+    safe_read = name in ("Read", "Glob", "Grep") or action in (
+        "search", "display", "broad", "batch", "uncertain")
+    n = state["streak"] + (action != "check")
+    pause = n >= 24 and safe_read and not state.get("auto") and not state["paused"]
+    if guard or pause:
+        reason = ""
+        if guard:
             state["guarded"] = True
-            state["blocks"] += 1
-            return reply(kind, GRAPH, deny=True)
-        if action in ("pipeline", "uncertain") and not state.get("hinted") and not state["guarded"]:
-            state["hinted"] = True
-            state["notices"] += 1
-            return reply(kind, GRAPH)
-
-    state["streak"] += 1
-    n = state["streak"]
+            if action == "batch":
+                state["batch_guarded"] = True
+            reason = GRAPH
+        if pause:
+            state["paused"] = True
+            reason += f"第 {n} 次取证暂停一次。" + FOCUS
+        state["blocks"] += 1
+        return reply(kind, reason, deny=True)
+    if missing and action in ("pipeline", "uncertain") and not state.get("hinted") and not state["guarded"]:
+        state["hinted"] = True
+        state["notices"] += 1
+        return reply(kind, GRAPH)
+    state["streak"] = n
     signature = None
-    if action == "read" and os.path.isfile(path):
+    if action in ("read", "display") and os.path.isfile(path):
         st = os.stat(path)
-        signature = (st.st_size, st.st_mtime_ns, st.st_ino)
+        signature = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
     query = {k: v for k, v in args.items() if k != "description"}
     key = digest((tree, cwd, name, json.dumps(query, sort_keys=True), signature))
     repeated = key in state["seen"]
     if repeated:
         state["repeats"] += 1
+        if (action == "display" and signature and st.st_size and tree == state.get("origin")
+                and not state.get("auto") and not state.get("display_block")):
+            state["display_block"] = True
+            state["blocks"] += 1
+            return reply(kind, "刚已查看同一版本。复用原结果；确需重读可再执行。", deny=True)
     if event.get("tool_use_id") and action not in ("pipeline", "compound"):
         pending = state["pending"]
         if len(pending) >= 16:
             pending.pop(next(iter(pending)))
         pending[digest(event["tool_use_id"])] = key
+    if state.pop("answered", False):
+        return reply(kind, RESUME)
+    if action == "check":
+        if repeated and not state.get("auto") and not state.get("check_hint"):
+            state["check_hint"] = True
+            return reply(kind, "相同验证命令已运行。核对输入和实际结果，有效就复用，失败或缺证只补直接回归。")
+        return
     if state.get("auto"):
         return
-    if n >= 24 and not state["paused"] and action == "broad" and not state.get("unavailable"):
-        state["paused"] = True
-        state["blocks"] += 1
-        return reply(kind, "连续取证已达 24 次。" + FOCUS, deny=True)
     message = None
-    checkpoint = n in (8, 16, 24) and n - state.get("last_hint", -8) >= 3
+    checkpoint = n in (8, 16) and n - state.get("last_hint", -8) >= 3
     if checkpoint or (now - state["since"] >= 180 and not state["timed"]):
         state["last_hint"] = n
         state["timed"] = True
         message = f"已连续取证 {n} 次。" + FOCUS
         if n >= 16:
             message += "继续前说明哪项验证会改变结论。"
-    elif repeated and not state.get("reuse_hint"):
+    elif (repeated or key in state.get("prior", ())) and not state.get("reuse_hint"):
         state["reuse_hint"] = True
         state["notices"] += 1
-        return reply(kind, "本轮相同查询已成功。复用有效结果；输入已变化时只补差异。")
+        return reply(kind, "此前同一查询已返回。仅同一任务且输入有效时复用，否则按需核实。")
     if message:
         state["notices"] += 1
         return dict(reply(kind, message), systemMessage=f"[aek] 连续取证 {n} 次，已提醒汇报进展。")
