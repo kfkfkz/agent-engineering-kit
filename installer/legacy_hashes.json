@@ -569,6 +569,17 @@
       "agents-md-block": "canonical_sha256:90c3964b0cd0f716381e86c719a3a2665fa35f8dfa6c025f3d04ccade80598bf",
       "claude-md-block": "canonical_sha256:a07d15f9220ee96d0fb673ff17d7491b8dfee6d5010e65ea5f617bdd41a26304"
     },
+    "5532628": {
+      "agents-md-block": "canonical_sha256:639b69d6fd2da720e8f08f517c385b84cc442442e7b7f437c7c64e45c4e96cfd",
+      "bin-research-guard": "canonical_sha256:6803ab1193658049faa334975d714f8b0f6efe27c8007f1ddc9d26153fcc926b",
+      "claude-md-block": "canonical_sha256:f5cfbc59012fa860fe751e62e4f8fc50ec5881a8aab09a31e6bfe10248049fc4",
+      "skill-agents-delivery-gate": "canonical_sha256:2e0602b20f43fdcbe2ce501c446277c8795b29a5a0bf72ca4123efd603a67885",
+      "skill-agents-repo-delivery": "canonical_sha256:5e02bab53c4f1a0be05cae6df1896eb55b9442beecb72121ce6add260f499528",
+      "skill-agents-systematic-debugging": "canonical_sha256:3871caf7010077e1cd7106c9772e8d8f058697148dabe8697e4977f196f910df",
+      "skill-claude-delivery-gate": "canonical_sha256:2e0602b20f43fdcbe2ce501c446277c8795b29a5a0bf72ca4123efd603a67885",
+      "skill-claude-repo-delivery": "canonical_sha256:5e02bab53c4f1a0be05cae6df1896eb55b9442beecb72121ce6add260f499528",
+      "skill-claude-systematic-debugging": "canonical_sha256:3871caf7010077e1cd7106c9772e8d8f058697148dabe8697e4977f196f910df"
+    },
     "56131a2": {
       "agents-md-block": "canonical_sha256:a51705c468e69d3f6804c6951ac49dbc36f9f9f14128042f6ae0bad0a84fb0f4",
       "bin-domain-check": "canonical_sha256:e084d5f83d97da73feae495bbd011d3a4f6116069a300b034df39c3d78b7b8ba",

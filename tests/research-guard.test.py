@@ -197,6 +197,91 @@ class GuardTests(unittest.TestCase):
         for _ in range(25):
             self.assertIsNone(self.tool())
 
+    def test_failed_remote_attach_stops_even_with_zero_exit(self):
+        cmd = "ssh -o BatchMode=yes -p 22 ops@node-a 'java -jar /opt/arthas-boot.jar --telnet-port {} 123'"
+        for port, failure in [(3001, "Failed to execute ognl, exception message: x"),
+                              (3002, "--execution-timeout <value>   The timeout (ms) of execute commands")]:
+            self.assertNotIn("deny", str(self.tool("Bash", command=cmd.format(port))))
+            self.result(failure)
+            self.tool("Bash", command="ssh ops@node-a 'tail service.log'")
+            self.result("read-only")
+        self.assertIn("deny", str(self.tool("Bash", command=cmd.format(3003))))
+        self.assertIn("deny", str(self.tool("Bash", command=cmd.format(3004))))
+        self.assertIn("deny", str(self.tool("Bash", command="ssh node-a java -jar arthas-boot.jar 123")))
+        self.assertNotIn("deny", str(self.tool("Bash", command=cmd.format(3004).replace(" 123", " 456"))))
+        self.assertNotIn("deny", str(self.tool("Bash", command=cmd.format(3003).replace("node-a", "node-b"))))
+        self.assertNotIn("deny", str(self.tool("Bash", command="grep arthas-boot.jar instructions.md")))
+        self.assertNotIn("deny", str(self.tool("Bash", command="ssh ops@node-a 'java -jar arthas-boot.jar --help'")))
+        self.assertNotIn("node-a", str(self.state))
+        self.start("调整后的新方案")
+        self.assertNotIn("deny", str(self.tool("Bash", command=cmd.format(3003))))
+
+    def test_restart_failure_success_reset_and_scope(self):
+        cmd = "systemctl restart worker"
+        for failed in (True, False, True, True):
+            self.assertNotIn("deny", str(self.tool("Bash", command=cmd)))
+            self.result(error=failed)
+        self.assertIn("deny", str(self.tool("Bash", command=cmd)))
+        for other in ("systemctl status worker", "systemctl restart other", "echo systemctl restart worker"):
+            self.assertNotIn("deny", str(self.tool("Bash", command=other)))
+
+    def test_restart_wrappers_and_read_only_literals(self):
+        for cmd in ("ssh host systemctl restart worker", "ssh ops@host 'sudo -n systemctl restart worker.service'"):
+            self.tool("Bash", command=cmd)
+            self.result(error=True)
+        for cmd in ("ssh host 'grep \"systemctl restart worker\" .bash_history'",
+                    "grep 'systemctl restart worker' .bash_history | head"):
+            self.assertNotIn("deny", str(self.tool("Bash", command=cmd)))
+            self.result()
+        self.assertIn("deny", str(self.tool("Bash", command="ssh host 'systemctl restart worker'")))
+        for _ in range(2):
+            self.tool("Bash", command="docker restart -t 5 worker")
+            self.result(error=True)
+        self.assertNotIn("deny", str(self.tool("Bash", command="docker restart -t 5 api")))
+        self.assertIn("deny", str(self.tool("Bash", command="docker restart worker")))
+
+    def test_target_pid_and_structured_failure(self):
+        cmd = "java -jar arthas-boot.jar "
+        for _ in range(2):
+            self.tool("Bash", command=cmd + "42")
+            self.result([{"type": "text", "text": "  Failed to execute ognl"}])
+        self.assertNotIn("deny", str(self.tool("Bash", command=cmd + "43")))
+        self.assertIn("deny", str(self.tool("Bash", command=cmd + "42")))
+
+    def test_no_false_block_on_literal_or_autonomous_bypass(self):
+        self.start("自主模式")
+        for _ in range(2):
+            self.tool("Bash", command="java -jar arthas-boot.jar 42")
+            self.result("com.sun.tools.attach.AttachNotSupportedException: test")
+        for prefix in ("echo", "grep", "rg"):
+            self.assertNotIn("deny", str(self.tool("Bash", command=prefix + " 'java -jar arthas-boot.jar 42'")))
+        self.assertIn("deny", str(self.tool("Bash", command="java -jar arthas-boot.jar 42")))
+
+    def test_similar_evidence_is_advisory_and_not_stored(self):
+        content = "\n".join(f"private diagnostic result from a sample location {i}" for i in range(8))
+        self.tool("Bash", command="ssh u@node 'tail file.log'")
+        self.result(content)
+        self.tool("Bash", command="ssh u@node 'sed -n 1,10p file.log'")
+        self.result([{"type": "text", "text": "new line\n" + content}])
+        hint = str(self.tool("Bash", command="pwd"))
+        self.assertIn("重叠", hint)
+        self.assertNotIn("deny", hint)
+        self.assertNotIn("private", str(self.state))
+        self.assertIsNone(self.tool("Bash", command="pwd"))
+
+    def test_broad_sweep_hint_once_and_phase_boundary(self):
+        cmd = "for db in a b; do psql -c 'select * from information_schema.columns'; done"
+        self.assertIn("范围", str(self.tool("Bash", command=cmd)))
+        self.assertIsNone(self.tool("Bash", command=cmd))
+        self.start("查这个类")
+        self.assertIn("范围", str(self.tool("Bash", command="python -c 'glob.glob(\"**/*.java\", recursive=True)'")))
+        self.usage(307017)
+        self.assertNotIn("压缩", str(self.tool("Bash", command="pwd")))
+        hint = self.start("已更新，触发验证")
+        self.assertIn("/compact", hint["systemMessage"])
+        self.assertIn("阶段", str(hint))
+        self.assertIsNone(self.start("继续"))
+
     def test_reuse_success_only_and_file_version(self):
         file = self.root / "source"
         file.write_text("before")

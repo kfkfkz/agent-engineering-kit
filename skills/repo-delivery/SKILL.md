@@ -66,7 +66,7 @@ Claude Code 用 `/repo-delivery`，Codex 用 `$repo-delivery`。下一步使用�
 
 ### 项目知识取证
 
-先看本任务已经核验的引用。已回答当前问题就结束取证；缺哪一项就只查询那一项。跨阶段交接预期、关键位置、验证引用和缺项，按交付门禁的取证规范定向补证。
+先按问题、对象、版本和时间窗复用已有结论；换命令、换 Skill 或改看相邻日志只补缺口。定点排查不自行扩成全库、全仓或多环境普查。转部署验证时用几行交接目标、工作树与版本、证据引用、缺项和停止条件，长会话建议先压缩，保留授权边界。
 需要查历史需求、方案或项目经验时先调 `memory_recall` MCP。Claude 延迟加载工具时，先用 `ToolSearch` 查 `mcp__agent-engineering__memory_recall`。设 `context.compact: true`，首轮只看候选；缺正文才用 `expand_paths`。绑定真实 Route/stage/subject/session；普通取证用 `target_evidence`，评审用 `review_required`。
 仅 MCP 不可见、不兼容或调用前失败才降级 CLI，可用 `--candidates-only` 与 `--expand-path`。CLI 不可用再查有界 metadata。MCP 已开始而结果未知时停止降级并披露。
 仍持有正文但需要确认来源新鲜度时，传 `reuse_only: true`、`compact: true`、`expand_paths` 和 `known_digests`，只核对指定引用。`reused` 对应会话已有正文，`REUSE_MISS` 只补实际缺项。确有其他待决问题时才发新查询，并可携带 `known_digests` 省去重复正文。

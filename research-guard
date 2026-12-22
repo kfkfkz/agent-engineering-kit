@@ -12,7 +12,7 @@ import time
 LIMIT = 65536
 GRAPH = ('list_projects 只列项目。先在目标工作树用 search_graph 查符号，工具未显示用 '
          'ToolSearch(query="search_graph") 发现全名。无索引或不覆盖时说明缺口，定向读源码。')
-FOCUS = "先简报已知、缺口和下一步。已有结论就交付；方案已确认时只补会改变实施的证据，停止同类扩查。"
+FOCUS = "先简报已知、缺口和下一步。已有结论就交付；只补会改变决策的差异，不扩大到其他对象或环境。"
 RESUME = ("按用户原话和上下文判断是否同一任务及授权范围。仅同一任务复用有效诊断和回归方案，"
           "追问只答疑，未确认不动手。")
 
@@ -142,6 +142,74 @@ def classify(name, args, cwd):
     return "search", path
 
 
+def risky_operation(command):
+    """Only recognizable attach/restart operations. Ports and wrapper options are not new targets."""
+    if not re.search(r"arthas-boot\.jar|\brestart\b", command):
+        return
+    if re.match(r"^(?:rg|grep|echo|printf|sed|awk)\s", command.lstrip()):
+        return
+    ssh = re.search(r"\bssh\s+(?:-[opilFJ]\s+\S+\s+|-(?![opilFJ]\s)\S+\s+)*"
+                    r"(?:[\w.-]+@)?([\w.][\w.-]*)", command)
+    host = ssh[1].lower() if ssh else "local"
+    if ssh:
+        # Keep script bodies preceding ssh. Quotes in search arguments are
+        # not command boundaries (grep 'systemctl restart ...' is a read).
+        command = command[:ssh.start()] + "\n" + command[ssh.end():].lstrip().lstrip("'\"")
+    start = r"(?:^|[;\n|&])[ \t]*(?:sudo\s+(?:-n\s+)?)?(?:timeout\s+\d+[smh]?\s+)?"
+    attach = re.search(start + r"(?:[\w./-]+/)?java\s+[^;\n]{0,256}?-jar\s+\S*arthas-boot\.jar\b"
+                       r"(?!\s+(?:--help|-h)\b)(?:[ \t]+--(?:telnet|http)-port[= \t]+\d+)*"
+                       r"""(?:[ \t]+['"]?(\d+)\b)?""", command)
+    if attach:
+        return digest((host, "attach", attach[1]))
+    restart = re.search(start + r"(systemctl|supervisorctl|docker)\s+restart\s+"
+                        r"(?:(?:-t\s+|--time[= ])\d+\s+)?([\w@][\w.@:-]*)", command)
+    if restart:
+        target = restart[2].removesuffix(".service") if restart[1] == "systemctl" else restart[2]
+        return digest((host, restart[1], target))
+
+
+def record_result(state, call, item):
+    tracked = state.get("watch", {}).pop(call, None)
+    if not tracked:
+        return
+    tree, op = tracked
+    content = item.get("content", "")
+    if isinstance(content, list):
+        content = "\n".join(block["text"] for block in content if isinstance(block, dict)
+                            and block.get("type") == "text" and isinstance(block.get("text"), str))
+    if not isinstance(content, str):
+        content = ""
+    if op:
+        # A shell pipeline can exit zero after a failed attach or CLI usage dump.
+        failed = item.get("is_error") or re.search(
+            r"(?im)^[ \t]*(?:\[ERROR\] attach fail|Failed to execute ognl|Start arthas failed|"
+            r"com\.sun\.tools\.attach\.\w+Exception|(?:-t,)?--execution-timeout[ \t]+<value>|"
+            r"Failed to restart |Job for \S+ failed|[\w.]*OutOfMemoryError: Metaspace)", content)
+        failures = state.setdefault("failures", {})
+        if not failed:
+            failures.pop(op, None)
+        else:
+            if len(failures) >= 16 and op not in failures:
+                failures.pop(next(iter(failures)))
+            failures[op] = failures.get(op, 0) + 1
+        return
+    if item.get("is_error") or len(content) < 240 or state.get("overlap_hint") or state.get("auto"):
+        return
+    # A small sample catches overlapping log windows even when commands differ.
+    lines = set()
+    for line in content.splitlines():
+        if len(line.strip()) >= 40:
+            lines.add(digest(line.strip()))
+            if len(lines) == 24:
+                break
+    if len(lines) < 4:
+        return
+    recent = state.setdefault("samples", [])
+    if any(scope_id == tree and len(lines.intersection(old)) >= 4 for scope_id, old in recent):
+        state["overlap"] = True
+    state["samples"] = (recent + [[tree, sorted(lines)]])[-8:]
+
+
 def observe(state, transcript, now):
     """Read only new JSONL records, capped even on very large or resumed sessions."""
     if not transcript or not os.path.isfile(transcript) or not transcript.endswith(".jsonl"):
@@ -190,6 +258,7 @@ def observe(state, transcript, now):
                 state["reported"] = True
             if row.get("type") == "user" and item.get("type") == "tool_result":
                 call = digest(item.get("tool_use_id"))
+                record_result(state, call, item)
                 if call == state.get("question"):
                     state.pop("question")
                     state["answered"] = not item.get("is_error")
@@ -210,6 +279,8 @@ def decide(event, state, now):
     previous = state.get("tier", 0)
     result = route(event, state, now, new_session)
     state.update(context=tokens, tier=min(previous, tier))
+    if event["hook_event_name"] == "PreToolUse":
+        result = checkpoint(event, state, result)
     # Never suggest compression in the middle of a tool loop. Once per crossing.
     if (tier <= previous or state.get("auto")
             or (tier >= 2 and event["hook_event_name"] != "UserPromptSubmit")
@@ -217,15 +288,48 @@ def decide(event, state, now):
         return result
     state["tier"] = tier
     hint = ("上下文较长，复用已有结果，只查差异。" if tier == 1 else
-            "上下文较长，换任务时建议压缩。" if tier == 2 else
-            "上下文过载，仅在切换任务时建议压缩或开新任务会话。")
+            "上下文较长，切换阶段时先交接目标、版本、证据和缺项，建议 /compact 压缩。" if tier == 2 else
+            "上下文过载，切换阶段时交接后建议 /compact 压缩或开新任务会话。")
     if result:
         result["hookSpecificOutput"]["additionalContext"] += hint
     else:
         result = reply(event["hook_event_name"], hint)
-    if tier == 3:
+    if tier >= 2:
         result["systemMessage"] = "[aek] " + hint
     return result
+
+
+def checkpoint(event, state, result):
+    name = event["tool_name"]
+    if name not in ("Bash", "Read", "Grep") or (result and "permissionDecision" in result["hookSpecificOutput"]):
+        return result
+    cmd = event["tool_input"].get("command", "") if name == "Bash" else ""
+    op = risky_operation(cmd) if cmd else None
+    if op and state.get("failures", {}).get(op, 0) >= 2:
+        state["blocks"] += 1
+        return reply("PreToolUse", "同目标连续两次操作失败。本轮停止重试和升级操作，报告影响与阻塞；仅做只读核验，交由用户决定。", deny=True)
+    if event.get("tool_use_id"):
+        watch = state.setdefault("watch", {})
+        if len(watch) >= 16:
+            watch.pop(next(iter(watch)))
+        watch[digest(event["tool_use_id"])] = [state["tree"], op]
+    if state.get("auto"):
+        return result
+    hint = None
+    if not state.get("wide_hint") and (
+            ("information_schema." in cmd.lower() and re.search(r"\b(?:for|while|foreach)\b", cmd, re.I))
+            or ("**" in cmd and re.search(r"\b(?:glob|rglob)\(", cmd))):
+        state["wide_hint"] = True
+        hint = "核对用户指定的范围。定点任务只查目标表、文件或环境；未要求普查就缩小查询。"
+    elif state.pop("overlap", False):
+        state["overlap_hint"] = True
+        hint = "最近取证结果有重叠。核对对象、版本与时间窗，复用已知事实，只补差异。"
+    if not hint:
+        return result
+    if result:
+        result["hookSpecificOutput"]["additionalContext"] += hint
+        return result
+    return reply("PreToolUse", hint)
 
 
 def route(event, state, now, new_session):
@@ -296,6 +400,7 @@ def route(event, state, now, new_session):
     if action == "other":
         return
     if action == "edit":
+        state.update(samples=[], overlap=False)
         state.update(streak=0, since=now, timed=False, last_hint=-8, seen=[], pending={},
                      graph=False, prior=[], reported=False, answered=False)
         return
